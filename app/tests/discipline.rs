@@ -160,6 +160,24 @@ fn a_rule_that_is_broken_is_listed_with_its_day() {
 }
 
 #[test]
+fn pressing_a_violation_opens_the_trades_behind_it() {
+    let fixture = Fixture::new();
+    let account = seed_today(&mut fixture.db(), -400.0);
+    fixture
+        .db()
+        .save_rules(account, &tradelens_core::Rules { max_daily_loss: Some(300.0), ..Default::default() })
+        .expect("rules are stored");
+    let mut app = fixture.start();
+    open_accounts(&mut app);
+    let day = Local::now().format("%d/%m").to_string();
+    let row = format!("label:Xem lệnh của vi phạm {day}: Lỗ trong ngày 400.00 vượt giới hạn 300.00");
+    app.wait_for_within(&row, WAIT).expect("the violation is a button");
+    app.press(&row).expect("opens its trades");
+    app.wait_for_within(&format!("Đang xem: Vi phạm {day}"), WAIT).expect("the trades list says what it shows");
+    app.wait_for_within("EURUSD", WAIT).expect("the day's losing trade is listed");
+}
+
+#[test]
 fn the_day_and_the_violations_name_the_account_they_measure() {
     let fixture = Fixture::new();
     let mut db = fixture.db();

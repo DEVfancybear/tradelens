@@ -6,9 +6,11 @@ use chrono::{Days, NaiveDate};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use tradelens_core::{
-    Account, ChecklistItem, Db, DbError, Rules,
+    Account, ChecklistItem, Db, DbError, Rules, TradeKey,
     db::AccountDeletion,
-    rules::{self, DayStatus},
+    metrics::Sample,
+    rules::{self, DayStatus, Violation, ViolationKind},
+    time::Clock,
 };
 
 use super::account_trades::{self, AccountTrades};
@@ -16,7 +18,9 @@ use crate::i18n::plural;
 use crate::{
     format::{self, Sign},
     mt5::{Mt5, mt5},
-    store::{Reading, Writer, query, writer},
+    nav::{self, Route},
+    store::{Reading, Writer, query, store, writer},
+    trade_list::{Filter, Focus},
     ui::{
         checklist_editor::checklist_editor,
         chips::{Tone, chip, figure_text},
@@ -48,6 +52,9 @@ struct ViolationLine {
     day: NaiveDate,
     text: String,
     place: Option<Place>,
+    /// The trades behind it, which pressing the line opens: the trade that broke the rule, or the
+    /// trades of the day a rule about the day counts.
+    keys: Vec<TradeKey>,
 }
 
 /// Where a violation happened. It carries the facts, not words: the page reads on a reading thread,
@@ -148,7 +155,7 @@ fn entry_of(
             } else {
                 Some(Place::Day { trades: rules::day_status(&samples, own.clock, v.day).trades })
             };
-            ViolationLine { day: v.day, text: v.kind.label(), place }
+            ViolationLine { day: v.day, text: v.kind.label(), place, keys: behind(v, &samples, own.clock) }
         })
         .collect();
     Ok(AccountEntry {
@@ -160,6 +167,30 @@ fn entry_of(
         violations,
         deletion: db.account_deletion(own.account.id)?,
     })
+}
+
+/// The trades behind `violation`: the one that broke the rule, else the trades of its day the rule
+/// counts (those that closed that day for the loss, those that opened that day for the count).
+fn behind(violation: &Violation, samples: &[Sample<'_>], clock: Clock) -> Vec<TradeKey> {
+    if let Some(key) = &violation.trade {
+        return vec![key.clone()];
+    }
+    let on_day = |sample: &&Sample<'_>| {
+        let at = match violation.kind {
+            ViolationKind::DailyLoss(..) => sample.trade.close_time.unwrap_or(sample.trade.open_time),
+            _ => sample.trade.open_time,
+        };
+        clock.day(at) == violation.day
+    };
+    samples.iter().filter(on_day).map(|sample| sample.trade.key.clone()).collect()
+}
+
+/// Opens the trades list on the trades behind `line`.
+fn open_violation(line: &ViolationLine) {
+    let title = t!("accounts.violations.focus", day = line.day.format("%d/%m").to_string());
+    let focus = Focus { title, keys: line.keys.iter().cloned().collect() };
+    store().trade_filter.set(Filter { focus: Some(focus), ..Filter::default() });
+    nav::go(Route::Trades);
 }
 
 /// `value` as a count of at least zero, or `None` when it is not one.
@@ -919,7 +950,19 @@ fn violations_card(data: Reading<AccountsData>, id: i64) -> impl IntoElement {
 }
 
 fn violation_row(line: &ViolationLine) -> impl IntoElement + use<> {
-    view()
+    let pressed = line.clone();
+    nsh_base::button()
+        .cursor_pointer()
+        .on_press(move || open_violation(&pressed))
+        .accessibility_label(t!(
+            "accounts.violations.open",
+            day = line.day.format("%d/%m").to_string(),
+            text = line.text
+        ))
+        .px_2()
+        .rounded(move || theme().radius)
+        .hover(|s| s.bg(move || theme().accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
         .flex_row()
         .items_start()
         .gap_3()
