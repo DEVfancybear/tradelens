@@ -516,13 +516,13 @@ fn a_query_with_no_match_says_so() {
 // --- Nguồn dữ liệu ---------------------------------------------------------------------------------------
 
 #[test]
-fn the_data_sources_page_shows_how_to_export_the_history_with_python() {
+fn the_data_sources_page_has_no_python_script_card() {
     let fixture = Fixture::new();
     let mut app = fixture.start();
     open_page(&mut app, "Nguồn dữ liệu", "Nhật ký import");
-    app.wait_for("Script Python (MetaTrader5)").expect("the script's card shows");
-    app.wait_for("python tradelens_sync.py --days 365 --out deals.json")
-        .expect("with the command that writes the file");
+    app.wait_for_within("Import báo cáo MT5", WAIT).expect("the import cards show");
+    assert!(!app.screen().shows("Script Python (MetaTrader5)"), "the script's card is gone");
+    assert!(!app.screen().shows("tradelens_sync.py"), "and its command");
     assert!(!app.screen().shows("Cài EA TradeLensSync"), "the EA is gone");
 }
 
