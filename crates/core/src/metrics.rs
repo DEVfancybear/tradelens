@@ -575,8 +575,13 @@ impl RuleUsage {
 }
 
 /// How far one day's trades (closed that day, any order) have gone toward each limit that
-/// `rules` sets. `balance` is the account's balance, for the risk limit in percent.
-pub fn rule_usage(rules: &crate::model::Rules, today: &[Sample<'_>], balance: f64) -> Vec<RuleUsage> {
+/// `rules` sets. `balance_at` gives the balance before a trade opened at a server time, for the
+/// risk limit in percent, as [`crate::rules::evaluate`] judges it.
+pub fn rule_usage(
+    rules: &crate::model::Rules,
+    today: &[Sample<'_>],
+    balance_at: impl Fn(i64) -> f64,
+) -> Vec<RuleUsage> {
     let mut ordered: Vec<&Sample<'_>> = today.iter().collect();
     ordered.sort_by_key(|x| x.trade.close_time.unwrap_or(x.trade.open_time));
     let mut usage = Vec::new();
@@ -588,8 +593,14 @@ pub fn rule_usage(rules: &crate::model::Rules, today: &[Sample<'_>], balance: f6
         usage.push(RuleUsage { kind: RuleKind::DailyTrades, used: real(ordered.len()), limit: f64::from(limit) });
     }
     if let Some(limit) = rules.max_risk_pct {
-        let largest = ordered.iter().filter_map(|x| x.trade.risk).fold(0.0_f64, f64::max);
-        let used = if balance > FLAT { largest / balance * 100.0 } else { 0.0 };
+        let used = ordered
+            .iter()
+            .filter_map(|x| {
+                let risk = x.trade.risk_taken()?;
+                let balance = balance_at(x.trade.open_time);
+                (balance > FLAT).then(|| risk / balance * 100.0)
+            })
+            .fold(0.0_f64, f64::max);
         usage.push(RuleUsage { kind: RuleKind::RiskPerTrade, used, limit });
     }
     if let Some(limit) = rules.max_consecutive_losses {

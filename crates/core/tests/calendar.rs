@@ -124,14 +124,27 @@ fn rule_usage_measures_the_day_against_each_limit() {
         max_consecutive_losses: Some(3),
         daily_target: None,
     };
-    let usage = metrics::rule_usage(&rules, &samples, 10_000.0);
+    let usage = metrics::rule_usage(&rules, &samples, |_| 10_000.0);
     let of = |kind: RuleKind| usage.iter().find(|u| u.kind == kind).copied().expect("the rule is set");
     assert!((of(RuleKind::DailyLoss).used - 60.0).abs() < 1e-9);
     assert!((of(RuleKind::DailyLoss).ratio() - 0.2).abs() < 1e-9);
     assert!((of(RuleKind::DailyTrades).used - 3.0).abs() < 1e-9);
     assert!((of(RuleKind::RiskPerTrade).used - 1.2).abs() < 1e-9, "120 of 10,000 is 1.2 percent");
     assert!((of(RuleKind::LosingStreak).used - 2.0).abs() < 1e-9, "the last two trades lost");
-    assert!(metrics::rule_usage(&Rules::default(), &samples, 10_000.0).is_empty(), "no rule, nothing to measure");
+    assert!(metrics::rule_usage(&Rules::default(), &samples, |_| 10_000.0).is_empty(), "no rule, nothing to measure");
+}
+
+#[test]
+fn a_loss_without_a_stop_is_its_risk_on_the_balance_before_it() {
+    let trades = [trade(1, "2026.11.29 00:45:00", -8_328.0, None), trade(2, "2026.11.29 02:00:00", 900.0, None)];
+    let samples: Vec<Sample<'_>> = trades.iter().map(|t| Sample { trade: t, r: None }).collect();
+    let rules = Rules { max_risk_pct: Some(1.5), ..Rules::default() };
+    // 50,000 before the first trade opened, 41,672 after it closed.
+    let first_open = trades[0].open_time;
+    let balance_at = |ms: i64| if ms <= first_open { 50_000.0 } else { 41_672.0 };
+    let usage = metrics::rule_usage(&rules, &samples, balance_at);
+    assert_eq!(usage.len(), 1);
+    assert!((usage[0].used - 16.656).abs() < 1e-9, "8,328 of the 50,000 before it: {}", usage[0].used);
 }
 
 #[test]
@@ -139,7 +152,7 @@ fn a_profit_today_costs_nothing_against_the_loss_limit() {
     let trades = [trade(1, "2026.11.20 09:00:00", 80.0, None)];
     let samples = [Sample { trade: &trades[0], r: None }];
     let rules = Rules { max_daily_loss: Some(100.0), ..Rules::default() };
-    let usage = metrics::rule_usage(&rules, &samples, 0.0);
+    let usage = metrics::rule_usage(&rules, &samples, |_| 0.0);
     assert_eq!(usage.len(), 1);
     assert!(usage[0].used.abs() < 1e-12);
 }

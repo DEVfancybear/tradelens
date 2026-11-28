@@ -338,16 +338,18 @@ pub(crate) fn account_title(snapshot: &Snapshot, id: i64) -> Option<String> {
     snapshot.accounts.iter().find(|a| a.id == id).map(Account::title)
 }
 
-/// The balance the account `account` has now: its own results from its starting balance, as
-/// [`violations`] rebuilds it. Not the balance of every account chosen together, which made the
-/// risk of a $500 account beside a $1,000,000 demo look like nothing.
-fn account_balance(snapshot: &Snapshot, account: i64) -> f64 {
+/// The balance of the account `account` before a trade opened at a server time: its own results
+/// from its starting balance (deposits are not in the snapshot). Not the balance of every account
+/// chosen together, which made the risk of a $500 account beside a $1,000,000 demo look like
+/// nothing; and not the balance now, which after a large loss made that loss look larger.
+fn balance_at(snapshot: &Snapshot, account: i64) -> impl Fn(i64) -> f64 + use<> {
     let rows: Vec<&TradeRow> =
         snapshot.rows.iter().filter(|row| row.trade.key.account_id == account && row.trade.is_closed()).collect();
     let samples = closed_samples(&rows);
     let start =
         snapshot.accounts.iter().find(|a| a.id == account).map_or(0.0, |a| metrics::start_balance(a, &samples, &[]));
-    metrics::equity_curve(&samples, start, &[]).last().map_or(start, |point| point.balance)
+    let curve = metrics::equity_curve(&samples, start, &[]);
+    move |ms| curve.iter().take_while(|p| p.time_ms <= ms).last().map_or(start, |p| p.balance)
 }
 
 /// How far the trades closed `today` on `account` have gone toward each limit of `rules`.
@@ -359,7 +361,7 @@ pub(crate) fn discipline_today(snapshot: &Snapshot, account: i64, rules: &Rules,
         .filter(|row| row.trade.key.account_id == account && row.trade.is_closed())
         .filter(|row| clock.day(row.sort_time()) == today)
         .collect();
-    metrics::rule_usage(rules, &closed_samples(&rows), account_balance(snapshot, account))
+    metrics::rule_usage(rules, &closed_samples(&rows), balance_at(snapshot, account))
 }
 
 /// The rules broken by the trades of the chosen accounts, oldest first. The balance a trade is
@@ -373,15 +375,7 @@ pub(crate) fn violations(snapshot: &Snapshot, rules: &[(i64, Rules)]) -> Vec<Vio
             .iter()
             .filter(|row| row.trade.key.account_id == *account_id && row.trade.is_closed())
             .collect();
-        let samples = closed_samples(&rows);
-        let start = snapshot
-            .accounts
-            .iter()
-            .find(|a: &&Account| a.id == *account_id)
-            .map_or(0.0, |account| metrics::start_balance(account, &samples, &[]));
-        let curve = metrics::equity_curve(&samples, start, &[]);
-        let balance_at = |ms: i64| curve.iter().take_while(|p| p.time_ms <= ms).last().map_or(start, |p| p.balance);
-        all.extend(rules::evaluate(account_rules, &samples, balance_at, clock));
+        all.extend(rules::evaluate(account_rules, &closed_samples(&rows), balance_at(snapshot, *account_id), clock));
     }
     all.sort_by_key(|v| v.day);
     all
@@ -626,7 +620,8 @@ mod tests {
         assert!(closest_to_limits(&snapshot, &[(trading, Rules::default())], monday).is_none());
         assert_eq!(account_title(&snapshot, trading).as_deref(), Some("1 · S"), "named as every page names it");
         // Risk in percent is measured on the account's own balance (the 1000 it reported).
-        assert!((account_balance(&snapshot, trading) - 1000.0).abs() < 1e-6, "{}", account_balance(&snapshot, trading));
+        let now = balance_at(&snapshot, trading)(i64::MAX);
+        assert!((now - 1000.0).abs() < 1e-6, "{now}");
     }
 
     #[test]
