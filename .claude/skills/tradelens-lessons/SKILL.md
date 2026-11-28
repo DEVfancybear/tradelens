@@ -28,6 +28,7 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Rule:** a confirmation, background task or callback that runs after a press must run under the root owner or another stable one, not under the owner of a card or button that can be rebuilt. Take `Owner::current()` at the page root or parent component and pass it down, as `confirm_then` does.
 - **Why:** "Đăng xuất OneDrive" did nothing. The cloud card rebuilt when the sign-in state changed, which cancelled the confirmation task running under its owner. `gallery` likewise runs `on_change` under the gallery's owner.
 - **Check:** a test that presses the button, makes its container rebuild, then answers the question. See `a_question_outlives_the_button_that_asked_it` in `ui/controls.rs`.
+- **Also:** a button inside a row of an `each` that removes its own row ends its own owner. The save it starts must run under the list's owner (`owner.run(|| on_change(list))`, as `gallery` and `checklist_editor` do). Why: the trash button of the checklist took the item off the screen, but the save's task died with the row; the item came back on the next visit. A harness whose `on_change` only sets a signal never shows it: check through the page and the database (`a_removed_checklist_item_stays_removed_on_the_next_visit`).
 
 ### 1.3 Pass theme colours as a function or closure, never as a value
 - **Rule:**

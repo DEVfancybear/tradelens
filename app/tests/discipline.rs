@@ -192,6 +192,30 @@ fn editing_the_checklist_keeps_the_ids_of_the_items() {
 }
 
 #[test]
+fn a_removed_checklist_item_stays_removed_on_the_next_visit() {
+    let fixture = Fixture::new();
+    seed_today(&mut fixture.db(), 10.0);
+    let mut db = fixture.db();
+    db.save_checklist(None, &[ChecklistItem { id: 0, text: "kkkk".into() }]).expect("the item is stored");
+    {
+        let mut app = fixture.start();
+        open_accounts(&mut app);
+        app.wait_for_within("label:Xoá mục kkkk", WAIT).expect("the item shows with its remove button");
+        app.press("label:Xoá mục kkkk").expect("removes the item");
+        // The row goes at once; the save must still be done after the row that asked for it is gone.
+        wait_until("the removal being stored", || db.checklist(None).expect("reads").is_empty());
+    }
+    let mut again = fixture.start();
+    open_accounts(&mut again);
+    again.wait_for_within("52012345 · Demo", WAIT).expect("the accounts are read");
+    assert_eq!(
+        again.screen().input_text("label:Checklist dùng chung: mục 1").ok().flatten(),
+        None,
+        "the item does not come back"
+    );
+}
+
+#[test]
 fn account_details_are_saved() {
     let fixture = Fixture::new();
     let account = seed_today(&mut fixture.db(), 5.0);
