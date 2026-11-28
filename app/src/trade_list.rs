@@ -7,14 +7,19 @@ use tradelens_core::TradeKey;
 
 use crate::snapshot::TradeRow;
 
-/// Winners, losers or both.
+/// Winners, losers, break-evens or all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Outcome {
     #[default]
     All,
     Win,
     Loss,
+    /// Closed with a result of zero, as the statistics count a break-even.
+    Breakeven,
 }
+
+/// A result closer to zero than this is a break-even, as in the statistics of the core.
+const FLAT: f64 = 1e-6;
 
 /// Buy, sell or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -62,8 +67,9 @@ impl Filter {
             && self.setup.as_deref().is_none_or(|s| s == row.setup)
             && match self.outcome {
                 Outcome::All => true,
-                Outcome::Win => row.trade.is_closed() && score > 0.0,
-                Outcome::Loss => row.trade.is_closed() && score < 0.0,
+                Outcome::Win => row.trade.is_closed() && score > FLAT,
+                Outcome::Loss => row.trade.is_closed() && score < -FLAT,
+                Outcome::Breakeven => row.trade.is_closed() && score.abs() <= FLAT,
             }
             && match self.direction {
                 Direction::All => true,
@@ -210,7 +216,7 @@ mod tests {
         }
     }
 
-    /// Positions 1 (EURUSD, +10), 2 (XAUUSD, −5), 3 (EURUSD, still open), by open time.
+    /// Positions 1 (EURUSD, +10), 2 (XAUUSD, −5), 3 (EURUSD, still open), 4 (XAUUSD, 0), by open time.
     fn rows() -> Vec<TradeRow> {
         use DealEntry::{In, Out};
         use DealKind::{Buy, Sell};
@@ -223,6 +229,8 @@ mod tests {
                 deal(3, 2, "XAUUSD", "2026.11.11 09:00:00", Sell, In, 0.0),
                 deal(4, 2, "XAUUSD", "2026.11.11 13:00:00", Buy, Out, -5.0),
                 deal(5, 3, "EURUSD", "2026.11.12 09:00:00", Buy, In, 0.0),
+                deal(6, 4, "XAUUSD", "2026.11.09 09:00:00", Buy, In, 0.0),
+                deal(7, 4, "XAUUSD", "2026.11.09 10:00:00", Sell, Out, 0.0),
             ],
             positions: Vec::new(),
         };
@@ -238,7 +246,7 @@ mod tests {
     #[test]
     fn no_filter_keeps_the_rows_order() {
         let rows = rows();
-        assert_eq!(positions(&rows, &select(&rows, &Filter::default(), None)), [3, 2, 1]);
+        assert_eq!(positions(&rows, &select(&rows, &Filter::default(), None)), [3, 2, 1, 4]);
     }
 
     #[test]
@@ -249,10 +257,12 @@ mod tests {
         assert_eq!(only(Filter { outcome: Outcome::Win, ..Filter::default() }), [1]);
         assert_eq!(only(Filter { outcome: Outcome::Loss, ..Filter::default() }), [2]);
         assert_eq!(only(Filter { direction: Direction::Sell, ..Filter::default() }), [2]);
-        assert_eq!(only(Filter { text: "  xau ".into(), ..Filter::default() }), [2]);
+        assert_eq!(only(Filter { text: "  xau ".into(), ..Filter::default() }), [2, 4]);
+        assert_eq!(only(Filter { text: "xau".into(), direction: Direction::Buy, ..Filter::default() }), [4]);
         assert_eq!(
-            only(Filter { text: "xau".into(), direction: Direction::Buy, ..Filter::default() }),
-            Vec::<i64>::new()
+            only(Filter { outcome: Outcome::Breakeven, ..Filter::default() }),
+            [4],
+            "a closed trade at zero, never the open one"
         );
     }
 
@@ -268,11 +278,11 @@ mod tests {
     fn sorting_runs_both_ways_and_is_stable() {
         let rows = rows();
         let sorted = |column, order| positions(&rows, &select(&rows, &Filter::default(), Some((column, order))));
-        assert_eq!(sorted(Column::Net, Order::Descending), [1, 3, 2]);
-        assert_eq!(sorted(Column::Net, Order::Ascending), [2, 3, 1]);
-        assert_eq!(sorted(Column::Symbol, Order::Ascending), [3, 1, 2], "ties keep the newest first");
-        assert_eq!(sorted(Column::Lot, Order::Descending), [3, 2, 1]);
-        assert_eq!(sorted(Column::Hold, Order::Ascending), [1, 2, 3], "the open trade sorts as the longest");
+        assert_eq!(sorted(Column::Net, Order::Descending), [1, 3, 4, 2]);
+        assert_eq!(sorted(Column::Net, Order::Ascending), [2, 3, 4, 1]);
+        assert_eq!(sorted(Column::Symbol, Order::Ascending), [3, 1, 2, 4], "ties keep the newest first");
+        assert_eq!(sorted(Column::Lot, Order::Descending), [4, 3, 2, 1]);
+        assert_eq!(sorted(Column::Hold, Order::Ascending), [1, 4, 2, 3], "the open trade sorts as the longest");
     }
 
     #[test]
