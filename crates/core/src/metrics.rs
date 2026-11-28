@@ -300,12 +300,22 @@ pub struct EquityPoint {
 /// the period) starts at the balance they bring: the empty balance before them is no state of
 /// the trading, and drawn as a point it would stretch a chart of a large balance down to zero.
 pub fn equity_curve(samples: &[Sample<'_>], start_balance: f64, cash: &[(i64, f64)]) -> Vec<EquityPoint> {
-    enum Event {
+    balance_steps(samples, start_balance, cash).into_iter().map(|(point, _)| point).collect()
+}
+
+/// The points of [`equity_curve`], each with the trade that made it (`None` for the start and
+/// for cash movements).
+fn balance_steps<'a>(
+    samples: &[Sample<'a>],
+    start_balance: f64,
+    cash: &[(i64, f64)],
+) -> Vec<(EquityPoint, Option<&'a TradeKey>)> {
+    enum Event<'a> {
         Cash(f64),
-        Trade(f64),
+        Trade(f64, &'a TradeKey),
     }
-    let mut events: Vec<(i64, Event)> = cash.iter().map(|&(t, a)| (t, Event::Cash(a))).collect();
-    events.extend(samples.iter().map(|x| (x.trade.close_time.unwrap_or(x.trade.open_time), Event::Trade(x.net()))));
+    let mut events: Vec<(i64, Event<'a>)> = cash.iter().map(|&(t, a)| (t, Event::Cash(a))).collect();
+    events.extend(samples.iter().map(|x| (closed_at(x), Event::Trade(x.net(), &x.trade.key))));
     // Stable: at the same instant, cash comes before the trades.
     events.sort_by_key(|e| e.0);
 
@@ -319,21 +329,66 @@ pub fn equity_curve(samples: &[Sample<'_>], start_balance: f64, cash: &[(i64, f6
             peak = balance;
         }
     }
-    let mut out = vec![EquityPoint { time_ms: first, balance, peak, drawdown: 0.0 }];
+    let mut out = vec![(EquityPoint { time_ms: first, balance, peak, drawdown: 0.0 }, None)];
     for (time_ms, event) in events {
-        match event {
+        let key = match event {
             Event::Cash(a) => {
                 balance += a;
                 peak = (peak + a).max(balance);
+                None
             }
-            Event::Trade(n) => {
+            Event::Trade(n, key) => {
                 balance += n;
                 peak = peak.max(balance);
+                Some(key)
             }
-        }
-        out.push(EquityPoint { time_ms, balance, peak, drawdown: (peak - balance).max(0.0) });
+        };
+        out.push((EquityPoint { time_ms, balance, peak, drawdown: (peak - balance).max(0.0) }, key));
     }
     out
+}
+
+fn closed_at(x: &Sample<'_>) -> i64 {
+    x.trade.close_time.unwrap_or(x.trade.open_time)
+}
+
+/// The trades of the deepest fall of the balance ([`Stats::max_drawdown`]): those that closed
+/// after the last peak before its lowest point, up to that point, in closing order. Empty when
+/// the balance never fell.
+pub fn drawdown_trades(samples: &[Sample<'_>], start_balance: f64, cash: &[(i64, f64)]) -> Vec<TradeKey> {
+    let steps: Vec<(f64, Option<&TradeKey>)> =
+        balance_steps(samples, start_balance, cash).into_iter().map(|(point, key)| (point.drawdown, key)).collect();
+    deepest_fall(&steps)
+}
+
+/// The trades of the deepest fall of the running total of R ([`Stats::max_drawdown_r`]), as
+/// [`drawdown_trades`] finds them for the balance.
+pub fn drawdown_trades_r(samples: &[Sample<'_>]) -> Vec<TradeKey> {
+    let mut ordered: Vec<(&Sample<'_>, f64)> = samples.iter().filter_map(|x| x.r.map(|r| (x, r))).collect();
+    ordered.sort_by_key(|(x, _)| closed_at(x));
+    let mut run = RRun::default();
+    let mut steps: Vec<(f64, Option<&TradeKey>)> = vec![(0.0, None)];
+    for (x, r) in ordered {
+        run.add(r);
+        steps.push((run.peak - run.total, Some(&x.trade.key)));
+    }
+    deepest_fall(&steps)
+}
+
+/// The trades from the last step at a peak (no drawdown) before the deepest step, up to that
+/// step. `steps` are the drawdown after each step and the trade of the step; the first is the
+/// start.
+fn deepest_fall(steps: &[(f64, Option<&TradeKey>)]) -> Vec<TradeKey> {
+    let deepest = steps.iter().enumerate().filter(|(_, step)| step.0 > FLAT).fold(
+        None,
+        |best: Option<(usize, f64)>, (i, step)| {
+            if best.is_none_or(|(_, depth)| step.0 > depth) { Some((i, step.0)) } else { best }
+        },
+    );
+    let Some((low, _)) = deepest else { return Vec::new() };
+    let fall = steps.get(..=low).unwrap_or_default();
+    let high = fall.iter().rposition(|step| step.0 <= FLAT).unwrap_or(0);
+    fall.iter().skip(high + 1).filter_map(|step| step.1.cloned()).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

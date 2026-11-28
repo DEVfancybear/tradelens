@@ -148,3 +148,12 @@ dashboard.symbols.title:
 dashboard.symbols.view:
   vi: "Xem phân tích"
   en: "View analytics"
+dashboard.behind.closed:
+  vi: "Lệnh đã đóng · %{range}"
+  en: "Closed trades · %{range}"
+dashboard.behind.with_r:
+  vi: "Lệnh có R · %{range}"
+  en: "Trades with an R · %{range}"
+dashboard.behind.drawdown:
+  vi: "Đợt sụt lớn nhất · %{range}"
+  en: "Deepest drawdown · %{range}"

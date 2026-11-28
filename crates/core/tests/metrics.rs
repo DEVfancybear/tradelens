@@ -71,6 +71,37 @@ fn statistics_and_drawdown() {
     assert!(s.profit_factor.unwrap() > 2.0);
     assert_eq!(s.trading_days, 4);
     assert!((s.deposits - 1000.0).abs() < 1e-9);
+
+    let fell: Vec<i64> =
+        metrics::drawdown_trades(&samples, 0.0, &cash_flows(&deals)).into_iter().map(|key| key.position_id).collect();
+    assert_eq!(fell, [2, 3], "the two losses after the peak, not the win that made it or the one after");
+}
+
+#[test]
+fn the_deepest_fall_is_found_in_money_and_in_r() {
+    use DealEntry::*;
+    use DealKind::*;
+    // Money: -20 from the start, back to the peak, then -10 and -40: the fall of 50 is the deepest.
+    // R: -1 from the start (the deepest), then +1, -0.5.
+    let results = [(-20.0, -1.0), (30.0, 1.0), (-10.0, -0.5), (-40.0, 0.4)];
+    let mut deals = Vec::new();
+    for (i, (p, _)) in results.iter().enumerate() {
+        let id = i64::try_from(i).expect("four trades") + 1;
+        deals.push(deal(id * 10, id, &format!("2026.11.{} 09:00:00", 18 + i), Buy, In, 0.1, 1.1, 0.0));
+        deals.push(deal(id * 10 + 1, id, &format!("2026.11.{} 10:00:00", 18 + i), Sell, Out, 0.1, 1.1, *p));
+    }
+    for d in &mut deals {
+        d.commission = 0.0;
+    }
+    let trades = build_trades(1, &deals);
+    let samples: Vec<Sample<'_>> =
+        trades.iter().zip(results).map(|(t, (_, r))| Sample { trade: t, r: Some(r) }).collect();
+    let positions = |keys: Vec<tradelens_core::TradeKey>| keys.into_iter().map(|k| k.position_id).collect::<Vec<_>>();
+
+    assert_eq!(positions(metrics::drawdown_trades(&samples, 1000.0, &[])), [3, 4]);
+    assert_eq!(positions(metrics::drawdown_trades_r(&samples)), [1], "a fall from the start counts its first trade");
+    let winners: Vec<Sample<'_>> = samples.iter().copied().filter(|x| x.net() > 0.0).collect();
+    assert!(metrics::drawdown_trades(&winners, 1000.0, &[]).is_empty(), "no fall, no trades");
 }
 
 #[test]

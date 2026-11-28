@@ -97,26 +97,56 @@ pub(crate) fn stat_tile(
     value: impl Fn() -> (String, Tone) + Clone + 'static,
     note: impl Fn() -> String + 'static,
 ) -> impl IntoElement {
-    stat_tile_with(label, value, note)
+    view()
+        .flex_1()
+        .min_w(px(136.0))
+        .p_4()
+        .rounded(move || theme().radius)
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().card)
+        .child(tile_lines(label, value, note))
 }
 
-/// [`stat_tile`] whose label follows the data: a figure that is in money for one set of trades and in
-/// R for another.
-pub(crate) fn stat_tile_with(
+/// [`stat_tile`] that opens the trades behind its figure when pressed: a hand cursor and a fill on
+/// hover say so. `name` is what screen readers call it; the label may follow the data (a figure in
+/// money for one set of trades and in R for another).
+pub(crate) fn stat_tile_button(
+    name: impl Into<SharedString>,
+    label: impl IntoReactive<SharedString>,
+    value: impl Fn() -> (String, Tone) + Clone + 'static,
+    note: impl Fn() -> String + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    nsh_base::button()
+        .cursor_pointer()
+        .on_press(on_press)
+        .accessibility_label(name.into())
+        .flex_1()
+        .min_w(px(136.0))
+        .p_4()
+        .rounded(move || theme().radius)
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().card)
+        .hover(|s| s.bg(move || theme().accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+        .child(tile_lines(label, value, note))
+}
+
+/// The smallest share of its size a stat tile's figure shrinks to in a narrow tile: about the size
+/// of the label at its smallest, still read at a glance.
+pub(crate) const FIGURE_MIN_SCALE: f32 = 0.5;
+
+/// The label, the value and the note of a stat tile, one over the other.
+fn tile_lines(
     label: impl IntoReactive<SharedString>,
     value: impl Fn() -> (String, Tone) + Clone + 'static,
     note: impl Fn() -> String + 'static,
 ) -> impl IntoElement {
     let shown = value.clone();
     view()
-        .flex_1()
-        .min_w(px(136.0))
-        .p_4()
         .gap_1()
-        .rounded(move || theme().radius)
-        .border_1()
-        .border_color(move || theme().border)
-        .bg(move || theme().card)
         .child(text(label).text_xs().number_of_lines(1).text_color(move || theme().muted_foreground))
         .child(
             text(move || shown().0)
@@ -125,6 +155,9 @@ pub(crate) fn stat_tile_with(
                 .font_family(super::theme::mono)
                 .tabular_nums()
                 .number_of_lines(1)
+                // A figure wider than a narrow tile gets a smaller font, never a line cut after
+                // its sign (`-$19,954.51` showed as `-`).
+                .shrink_to_fit(FIGURE_MIN_SCALE)
                 .text_color(move || match value().1 {
                     Tone::Profit => super::theme::profit(),
                     Tone::Loss => super::theme::loss(),

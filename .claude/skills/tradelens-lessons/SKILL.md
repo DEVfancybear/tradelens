@@ -92,6 +92,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Check:** `an_account_is_deleted_with_its_trades_after_saying_yes` asserts the question's text in `on_dialog`; a handler that asserts must not run against a placeholder question, or its panic looks like "no dialog".
 
 ## 2. Typing lost when data is read again
+### 1.14 A big one-line figure shrinks to fit: `shrink_to_fit` with `number_of_lines(1)`
+- **Rule:** a large money figure on one line in a box that narrows with the window (a stat tile, a bar's value) gets `.shrink_to_fit(parts::FIGURE_MIN_SCALE)` after `.number_of_lines(1)`. `whitespace_nowrap()` does not help: NSH ignores it on a text with `number_of_lines` (`no_wrap: max_lines == 0 && …`), and without the clamp the text only runs past its box. Don't put a word joiner in the figure either: tests find figures by their text (`+$80.00`).
+- **Why:** the line breaker may break after the sign of `-$19,954.51` (and of `+$…`: `-`/`+` then `$`). With `number_of_lines(1)` the line kept was the sign alone: in a narrower window the Net P/L and Max drawdown tiles of Tổng quan showed just "-".
+- **Check:** on the real app, narrow the window to about 1370 px wide (tiles about 160 px) and read the negative figures of Tổng quan: whole, slightly smaller.
+
 
 - **Rule:**
   - `Store::snapshot` is a `SignalEquals::Never` signal: every database re-read announces a change, even when nothing changed. Read the part you need through `computed(...)` (a memo compared with `==`), and build elements inside `untracked`, so the field being typed in is not rebuilt.
