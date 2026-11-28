@@ -113,7 +113,7 @@ fn the_plan_prompt_of_a_trade_in_r_shows_no_lot_and_names_its_source() {
     app.wait_for("BTCUSD").expect("the list");
     app.press("role:button[Mở nhật ký lệnh BTCUSD] >> nth=0").expect("a trade opens");
     app.wait_for("Chi tiết lệnh").expect("the trade's page");
-    // The page draws again once its journal is read, and a press landing then is lost.
+    // The page draws again once the trade's data is read; a press that lands then is lost.
     common::press_until(&mut app, "role:button[Viết kế hoạch]", |screen| screen.shows("Kế hoạch vào lệnh"));
     app.wait_for("text:/ · Notion$/").expect("the first line names the source of the deals, not a ticket");
     assert!(
