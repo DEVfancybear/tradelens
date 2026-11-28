@@ -51,6 +51,11 @@ pub fn checklist_editor(
     on_change: impl Fn(Vec<ChecklistItem>) + Copy + 'static,
 ) -> impl IntoElement {
     let group: SharedString = group.into();
+    // Whoever hears a change (a save on a blocking thread) runs under the editor's owner: removing an
+    // item takes away the row whose button was pressed, and a task of that row's owner would end with
+    // it before the save is done, so the item came back on the next visit.
+    let owner = Owner::current();
+    let on_change = move |items: Vec<ChecklistItem>| owner.run(|| on_change(items));
     // What is on screen: edits show at once, and what is saved replaces it when it differs.
     let list = signal(Vec::<ChecklistItem>::new());
     // A memo, so that only a change of the saved items replaces what is on screen: a read that

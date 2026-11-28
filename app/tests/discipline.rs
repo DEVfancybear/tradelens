@@ -160,6 +160,47 @@ fn a_rule_that_is_broken_is_listed_with_its_day() {
 }
 
 #[test]
+fn pressing_a_violation_opens_the_trades_behind_it() {
+    let fixture = Fixture::new();
+    let account = seed_today(&mut fixture.db(), -400.0);
+    fixture
+        .db()
+        .save_rules(account, &tradelens_core::Rules { max_daily_loss: Some(300.0), ..Default::default() })
+        .expect("rules are stored");
+    let mut app = fixture.start();
+    open_accounts(&mut app);
+    let day = Local::now().format("%d/%m").to_string();
+    let row = format!("label:Xem lệnh của vi phạm {day}: Lỗ trong ngày 400.00 vượt giới hạn 300.00");
+    app.wait_for_within(&row, WAIT).expect("the violation is a button");
+    app.press(&row).expect("opens its trades");
+    app.wait_for_within(&format!("Đang xem: Vi phạm {day}"), WAIT).expect("the trades list says what it shows");
+    app.wait_for_within("EURUSD", WAIT).expect("the day's losing trade is listed");
+}
+
+#[test]
+fn the_day_and_the_violations_name_the_account_they_measure() {
+    let fixture = Fixture::new();
+    let mut db = fixture.db();
+    // An account with no trades listed first, as the Notion journal is, with limits of its own.
+    let journal = AccountInfo { login: "7".into(), server: "Demo".into(), ..AccountInfo::default() };
+    let journal_id = db.upsert_account(&journal).expect("the journal account is stored");
+    let limits = tradelens_core::Rules { max_daily_loss: Some(300.0), ..Default::default() };
+    db.save_rules(journal_id, &limits).expect("its rules are stored");
+    let trading = seed_today(&mut db, -400.0);
+    db.save_rules(trading, &limits).expect("rules are stored");
+    let mut app = fixture.start();
+    open_accounts(&mut app);
+    // Each title shows on its card, in the picker and on the details; the one measured, twice more.
+    let shown = |app: &Headless, title: &str| app.screen().texts().iter().filter(|t| **t == title).count();
+    app.wait_for_within("Không có vi phạm nào trong 30 ngày qua.", WAIT).expect("the journal broke nothing");
+    assert_eq!(shown(&app, "7 · Demo"), shown(&app, "52012345 · Demo") + 4, "the journal's cards are named");
+
+    app.press("role:button[Tài khoản 52012345]").expect("the trading account's card is a button");
+    app.wait_for_within("Lỗ trong ngày 400.00 vượt giới hạn 300.00", WAIT).expect("its violation is listed");
+    assert_eq!(shown(&app, "52012345 · Demo"), shown(&app, "7 · Demo") + 4, "the trading account's cards are named");
+}
+
+#[test]
 fn editing_the_checklist_keeps_the_ids_of_the_items() {
     let fixture = Fixture::new();
     seed_today(&mut fixture.db(), 10.0);
@@ -189,6 +230,30 @@ fn editing_the_checklist_keeps_the_ids_of_the_items() {
     assert_eq!(after[1], before[1], "the untouched item is the same");
     assert_eq!(after[2].text, "Risk 1.5%");
     assert!(after[2].id > before[1].id, "the new item has an id of its own");
+}
+
+#[test]
+fn a_removed_checklist_item_stays_removed_on_the_next_visit() {
+    let fixture = Fixture::new();
+    seed_today(&mut fixture.db(), 10.0);
+    let mut db = fixture.db();
+    db.save_checklist(None, &[ChecklistItem { id: 0, text: "kkkk".into() }]).expect("the item is stored");
+    {
+        let mut app = fixture.start();
+        open_accounts(&mut app);
+        app.wait_for_within("label:Xoá mục kkkk", WAIT).expect("the item shows with its remove button");
+        app.press("label:Xoá mục kkkk").expect("removes the item");
+        // The row goes at once; the save must still be done after the row that asked for it is gone.
+        wait_until("the removal being stored", || db.checklist(None).expect("reads").is_empty());
+    }
+    let mut again = fixture.start();
+    open_accounts(&mut again);
+    again.wait_for_within("52012345 · Demo", WAIT).expect("the accounts are read");
+    assert_eq!(
+        again.screen().input_text("label:Checklist dùng chung: mục 1").ok().flatten(),
+        None,
+        "the item does not come back"
+    );
 }
 
 #[test]

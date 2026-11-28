@@ -640,8 +640,26 @@ fn change_saved(db: &mut Db, change: impl FnOnce(&mut Vec<Saved>)) -> Result<Res
 /// The folder the connection keeps its files in (the worker's scripts, the portable terminals),
 /// next to the database; `None` when the app keeps its data in memory. Call it on the UI thread:
 /// NSH tells the data folder only there (on a blocking thread it panics: no reactive runtime).
-fn folder() -> Option<PathBuf> {
+pub(crate) fn folder() -> Option<PathBuf> {
     Store::database_path().and_then(|path| path.parent().map(|dir| dir.join("mt5")))
+}
+
+/// The folder, under the connection's, of the portable copy the app makes for each account.
+const COPIES_DIR: &str = "terminals";
+
+/// The portable copy of each account kept (and not being forgotten), with the account as the
+/// settings keep it, once each: what the trader may choose to fill in an account's login and
+/// server. `files` is the connection's [`folder`].
+pub(crate) fn kept_copies(state: &State, files: &Path) -> Vec<(AccountRef, PathBuf)> {
+    let root = files.join(COPIES_DIR);
+    let mut seen = BTreeSet::new();
+    state
+        .accounts
+        .iter()
+        .filter(|live| live.saved && !live.removing)
+        .map(|live| (live.account.clone(), install::copy_folder(&root, &live.account).join(install::TERMINAL_EXE)))
+        .filter(|(_, copy)| seen.insert(compared(copy)))
+        .collect()
 }
 
 /// Whether `terminal` is one of the portable copies the app made for an account (under
@@ -654,8 +672,12 @@ pub(crate) fn is_own_copy(terminal: &Path) -> bool {
 /// Whether `terminal` lies under the portable terminals of the connection's folder `files`, compared
 /// as Windows compares paths (without case or the kind of slash).
 fn is_copy_in(terminal: &Path, files: &Path) -> bool {
-    let normal = |path: &Path| path.to_string_lossy().replace('/', "\\").to_lowercase();
-    normal(terminal).starts_with(&format!("{}\\", normal(&files.join("terminals"))))
+    compared(terminal).starts_with(&format!("{}\\", compared(&files.join(COPIES_DIR))))
+}
+
+/// A path as Windows compares it: without case or the kind of slash.
+fn compared(path: &Path) -> String {
+    path.to_string_lossy().replace('/', "\\").to_lowercase()
 }
 
 /// Where the app's own Python goes ([`runtime`]) under the connection's folder `files`.
@@ -674,8 +696,17 @@ fn look(mode: Mode, python: Option<&Path>, files: Option<&Path>) -> Setup {
         return Setup { checked: true, ..Setup::default() };
     }
     let private = files.map(|files| runtime::executable(&runtime_in(files)));
-    let installs = files.and_then(installer::own).into_iter().chain(install::find_installs()).collect();
+    let installs = machine_installs(files.and_then(installer::own), install::find_installs(), files);
     Setup { checked: true, demo: false, python: python::find(python, private.as_deref()), installs }
+}
+
+/// The terminals to copy for an account: the app's own MetaTrader first, then those `found` on the
+/// machine, without the app's copies for accounts under `files`. A copy started once outside
+/// `/portable` left a MetaQuotes data folder pointing back to it, sometimes with its path in lower
+/// case; [`kept_copies`] offers each account's copy instead, named as the settings keep it.
+fn machine_installs(own: Option<Install>, found: Vec<Install>, files: Option<&Path>) -> Vec<Install> {
+    let is_copy = |install: &Install| files.is_some_and(|files| is_copy_in(&install.terminal, files));
+    own.into_iter().chain(found.into_iter().filter(|install| !is_copy(install))).collect()
 }
 
 /// What it takes to start a link: the terminals to open and the login.
@@ -711,7 +742,7 @@ fn prepare(
     let folder = folder.ok_or(Notice::NoFolder)?;
     let script =
         python::install_scripts(&folder.join("scripts")).map_err(|error| Notice::ScriptFailed(error.to_string()))?;
-    let root = folder.join("terminals");
+    let root = folder.join(COPIES_DIR);
     let copy =
         install::portable_copy(terminal, &root, account).map_err(|error| Notice::CopyFailed(error.to_string()))?;
     // Each later login (a retry after a failure) first takes a server list the machine may have
@@ -1248,7 +1279,7 @@ impl Mt5 {
         let account = account.clone();
         self.owner.run(move || {
             spawn(async move {
-                let removed = blocking(move || install::remove_copy(&folder.join("terminals"), &account)).await;
+                let removed = blocking(move || install::remove_copy(&folder.join(COPIES_DIR), &account)).await;
                 if let Ok(Err(error)) = removed {
                     log::warn!("mt5: the portable terminal could not be removed: {error}");
                 }
@@ -1484,6 +1515,62 @@ mod tests {
         assert!(!is_copy_in(Path::new(r"C:\Program Files\MetaTrader 5\terminal64.exe"), files));
         assert!(!is_copy_in(&files.join("metatrader").join("terminal64.exe"), files), "the app's own MetaTrader");
         assert!(!is_copy_in(Path::new(r"C:\Users\T\AppData\Roaming\vn.dat.tradelens\mt5\terminals-old\x.exe"), files));
+    }
+
+    #[test]
+    fn copies_found_through_metaquotes_are_not_offered_as_terminals() {
+        let files = Path::new(r"C:\Users\T\AppData\Roaming\vn.dat.tradelens\mt5");
+        let own = Install {
+            terminal: files.join("metatrader").join("terminal64.exe"),
+            name: "MetaTrader 5 (TradeLens)".into(),
+        };
+        let broker = Install::at(PathBuf::from(r"C:\Program Files\ICMarkets - MetaTrader 5\terminal64.exe"));
+        // What the `origin.txt` of MetaQuotes' data folders named on the trader's machine: one copy
+        // in its own case, the other in lower case from a start that lowered its path.
+        let found = vec![
+            broker.clone(),
+            Install::at(files.join(r"terminals\434572089@Exness-MT5Trial7\terminal64.exe")),
+            Install::at(PathBuf::from(
+                r"c:\users\t\appdata\roaming\vn.dat.tradelens\mt5\terminals\434572098@exness-mt5trial7\terminal64.exe",
+            )),
+        ];
+        assert_eq!(machine_installs(Some(own.clone()), found.clone(), Some(files)), vec![own, broker.clone()]);
+        assert_eq!(machine_installs(None, found.clone(), None), found, "data in memory: no copies to know");
+        assert_eq!(machine_installs(None, vec![broker.clone()], Some(files)), vec![broker]);
+    }
+
+    #[test]
+    fn every_account_kept_is_offered_once_with_its_server_as_stored() {
+        let files = Path::new(r"C:\data\mt5");
+        let kept = |login: &str, server: &str| Live {
+            saved: true,
+            ..Live::new(AccountRef::new(login, server), PathBuf::from(r"C:\MT5\terminal64.exe"))
+        };
+        let state = State {
+            accounts: vec![
+                kept("434572089", "Exness-MT5Trial7"),
+                // Signed in just now with the password kept.
+                kept("434572098", "Exness-MT5Trial7"),
+                // The same copy on Windows: offered once.
+                kept("434572098", "exness-mt5trial7"),
+                // Still signing in for the first time: not kept yet.
+                Live::new(AccountRef::new("555", "Demo"), PathBuf::from(r"C:\MT5\terminal64.exe")),
+                Live { removing: true, ..kept("777", "Demo") },
+            ],
+            ..State::default()
+        };
+        let offered: Vec<(String, PathBuf)> =
+            kept_copies(&state, files).into_iter().map(|(account, copy)| (account.to_string(), copy)).collect();
+        // Joined segment by segment, as the copies are: a `\` in one segment is no separator off Windows.
+        let copy = |name: &str| files.join("terminals").join(name).join("terminal64.exe");
+        assert_eq!(
+            offered,
+            vec![
+                ("434572089@Exness-MT5Trial7".to_owned(), copy("434572089@Exness-MT5Trial7")),
+                ("434572098@Exness-MT5Trial7".to_owned(), copy("434572098@Exness-MT5Trial7")),
+            ]
+        );
+        assert!(offered.iter().all(|(_, copy)| is_copy_in(copy, files)), "each one is a copy, never a source");
     }
 
     #[test]

@@ -344,11 +344,19 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
 pub(crate) struct Choice {
     pub(crate) value: SharedString,
     pub(crate) title: SharedString,
+    /// What screen readers say of the small ✕ after it in the open list of a
+    /// [`select_value_removable`]; `None`: it has none.
+    pub(crate) removal: Option<SharedString>,
 }
 
 impl Choice {
     pub(crate) fn new(value: impl Into<SharedString>, title: impl Into<SharedString>) -> Self {
-        Self { value: value.into(), title: title.into() }
+        Self { value: value.into(), title: title.into(), removal: None }
+    }
+
+    /// The choice with a ✕ after it in the open list, announced as `label`.
+    pub(crate) fn removable(self, label: impl Into<SharedString>) -> Self {
+        Self { removal: Some(label.into()), ..self }
     }
 }
 
@@ -367,7 +375,7 @@ pub(crate) fn select_field(
     value: impl Fn() -> SharedString + Copy + 'static,
     on_change: impl Fn(SharedString) + 'static,
 ) -> impl IntoElement {
-    drop_down(Caption::Shown, label.into(), choices, value, on_change)
+    drop_down(Caption::Shown, label.into(), choices, value, on_change, None)
 }
 
 /// A drop-down for a row that already names it (a property list): only the chosen title and
@@ -378,8 +386,23 @@ pub(crate) fn select_value(
     value: impl Fn() -> SharedString + Copy + 'static,
     on_change: impl Fn(SharedString) + 'static,
 ) -> impl IntoElement {
-    drop_down(Caption::Hidden, label.into(), choices, value, on_change)
+    drop_down(Caption::Hidden, label.into(), choices, value, on_change, None)
 }
+
+/// [`select_value`] whose [`Choice::removable`] choices have a small ✕ in the open list: pressing it
+/// tells `on_remove` the choice's value, without choosing it (the caller asks before removing).
+pub(crate) fn select_value_removable(
+    label: impl Into<SharedString>,
+    choices: impl Fn() -> Vec<Choice> + 'static,
+    value: impl Fn() -> SharedString + Copy + 'static,
+    on_change: impl Fn(SharedString) + 'static,
+    on_remove: impl Fn(SharedString) + 'static,
+) -> impl IntoElement {
+    drop_down(Caption::Hidden, label.into(), choices, value, on_change, Some(Rc::new(on_remove)))
+}
+
+/// What a drop-down's ✕ tells: the value of the choice it follows.
+type OnRemove = Rc<dyn Fn(SharedString)>;
 
 fn drop_down(
     caption: Caption,
@@ -387,9 +410,11 @@ fn drop_down(
     choices: impl Fn() -> Vec<Choice> + 'static,
     value: impl Fn() -> SharedString + Copy + 'static,
     on_change: impl Fn(SharedString) + 'static,
+    on_remove: Option<OnRemove>,
 ) -> impl IntoElement {
     let choices = Rc::new(choices);
     let listed = Rc::clone(&choices);
+    let rendered = Rc::clone(&choices);
     let title = move || {
         let wanted = value();
         let all = choices();
@@ -415,8 +440,20 @@ fn drop_down(
                 .shadow_md()
         })
         .item_class("rounded-md focus:bg-accent focus:text-accent-foreground selected:font-medium disabled:opacity-50")
-        .render_item(|item: &SelectEntry| {
-            view().flex_row().items_center().px_2().h(px(30.0)).child(text(item.title.clone()).text_sm())
+        .render_item(move |item: &SelectEntry| {
+            let removal = on_remove.as_ref().and_then(|on_remove| {
+                let label = rendered().into_iter().find(|c| c.value == item.value)?.removal?;
+                let (on_remove, value) = (Rc::clone(on_remove), item.value.clone());
+                Some(remove_mark(label, move || on_remove(value.clone())))
+            });
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .h(px(30.0))
+                .child(text(item.title.clone()).text_sm().flex_1())
+                .children(removal)
         })
         .trigger(
             view()
@@ -690,24 +727,31 @@ pub(crate) fn removable_tags(
                         .gap_0p5()
                         .child(tag_toggle(format!("{group}: {label}"), key, label.clone(), selected, on_toggle))
                         .when(removable, |chip| {
-                            chip.child(
-                                button()
-                                    .cursor_pointer()
-                                    .on_press(move || on_remove(&removed, &named))
-                                    .accessibility_label(t!("ui.controls.remove_tag", group = group, label = label))
-                                    .size(px(20.0))
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(4.0))
-                                    .hover(|s| s.bg(move || theme().accent))
-                                    .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
-                                    .child(icon(Icon::Close, 12.0).text_color(move || theme().muted_foreground)),
-                            )
+                            chip.child(remove_mark(
+                                t!("ui.controls.remove_tag", group = group, label = label),
+                                move || on_remove(&removed, &named),
+                            ))
                         })
                 })
                 .collect::<Vec<_>>()
         })
     }))
+}
+
+/// The small ✕ after a chip or a choice that removes it, announced as `label`. A press target of its
+/// own: the innermost one under the pointer takes the press, so the row around it is not chosen.
+fn remove_mark(label: impl Into<SharedString>, on_press: impl Fn() + 'static) -> impl IntoElement {
+    button()
+        .cursor_pointer()
+        .on_press(on_press)
+        .accessibility_label(label.into())
+        .size(px(20.0))
+        .items_center()
+        .justify_center()
+        .rounded(px(4.0))
+        .hover(|s| s.bg(move || theme().accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+        .child(icon(Icon::Close, 12.0).text_color(move || theme().muted_foreground))
 }
 
 /// One option of a [`tag_picker`], announced as `name`: a chip that is on while `selected` holds its key.
@@ -804,8 +848,22 @@ mod tests {
         let confirmed = signal(String::from("chưa hỏi"));
         let owner = Owner::current();
         let rebuilt = signal(0_u32);
+        let account = signal(String::from("mt5"));
+        let kept = signal(vec!["111@Demo".to_owned(), "222@Live".to_owned()]);
         view()
             .gap_2()
+            .child(select_value_removable(
+                "Terminal",
+                move || {
+                    let accounts =
+                        kept.get().into_iter().map(|a| Choice::new(a.clone(), a.clone()).removable(format!("Xoá {a}")));
+                    std::iter::once(Choice::new("mt5", "MetaTrader 5")).chain(accounts).collect()
+                },
+                move || SharedString::from(account.get()),
+                move |next| account.set(next.to_string()),
+                move |gone| kept.update(|all| all.retain(|a| *a != gone.as_ref())),
+            ))
+            .child(text(move || format!("terminal {} | kept {}", account.get(), kept.get().join(","))))
             .child(icon_action(Icon::Trash, "Xoá dòng", Variant::Ghost, move || note("icon")))
             .child(action_icon(Icon::Plus, "Thêm dòng", Variant::Secondary, move || note("labelled")))
             .child(action_icon_when(Icon::Check, "Lưu", Variant::Primary, || false, move || note("disabled")))
@@ -854,6 +912,32 @@ mod tests {
         app.press("label:Xoá dòng").expect("the label names the button");
         app.press("Thêm dòng").expect("the labelled button");
         app.wait_for("pressed icon,labelled").expect("both presses arrived");
+    }
+
+    #[test]
+    fn the_cross_of_a_choice_removes_it_without_choosing_it() {
+        let mut app = start();
+        app.wait_for("terminal mt5 | kept 111@Demo,222@Live").expect("nothing chosen or removed yet");
+        open_list(&mut app, "role:combobox[Terminal]", "222@Live");
+        assert!(!app.screen().shows("label:Xoá MetaTrader 5"), "a choice that is not removable has no ✕");
+        app.press("label:Xoá 222@Live").expect("the ✕ of the account");
+        app.wait_for("terminal mt5 | kept 111@Demo").expect("removed, and the choice is unchanged");
+        open_list(&mut app, "role:combobox[Terminal]", "111@Demo");
+        app.press("111@Demo").expect("the row itself still chooses");
+        app.wait_for("terminal 111@Demo | kept 111@Demo").expect("chosen");
+    }
+
+    /// Opens the drop-down `trigger` until `shown` is on screen (a press may be lost while the
+    /// harness draws).
+    fn open_list(app: &mut Headless, trigger: &str, shown: &str) {
+        for _ in 0..20 {
+            if app.screen().shows(shown) {
+                return;
+            }
+            app.press(trigger).expect("the drop-down's trigger");
+            let _ = app.wait_for(shown);
+        }
+        panic!("the list of {trigger} never showed {shown}");
     }
 
     #[test]

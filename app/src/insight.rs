@@ -80,7 +80,7 @@ pub(crate) fn trades_on(snapshot: &Snapshot, day: NaiveDate) -> Vec<&TradeRow> {
 }
 
 /// One cell of the entry hour by weekday heatmap.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HeatCell {
     /// 0 for Monday.
     pub(crate) weekday: u32,
@@ -88,7 +88,8 @@ pub(crate) struct HeatCell {
     pub(crate) net: f64,
     /// The R of the cell's trades that have one.
     pub(crate) r: f64,
-    pub(crate) trades: usize,
+    /// The cell's trades: what pressing it opens.
+    pub(crate) keys: Vec<TradeKey>,
 }
 
 impl HeatCell {
@@ -135,7 +136,8 @@ pub(crate) struct Analysis {
     pub(crate) by_side: Vec<Group>,
     pub(crate) heat: Vec<HeatCell>,
     pub(crate) mistakes: MistakeReport,
-    pub(crate) r_buckets: Vec<(&'static str, usize)>,
+    /// The trades with an R by bucket of R, as `(label, trades)`.
+    pub(crate) r_buckets: Vec<(&'static str, Vec<TradeKey>)>,
     pub(crate) r_trades: usize,
     pub(crate) avg_r: Option<f64>,
     /// Trades that lost more than two R.
@@ -233,13 +235,13 @@ pub(crate) fn analyse(snapshot: &Snapshot, range: Range, today: NaiveDate) -> An
         |short| (if *short == 1 { "Sell" } else { "Buy" }).to_owned(),
     );
 
-    let mut heat: BTreeMap<(u32, u32), (f64, f64, usize)> = BTreeMap::new();
+    let mut heat: BTreeMap<(u32, u32), (f64, f64, Vec<TradeKey>)> = BTreeMap::new();
     for x in &samples {
         if let (Some(weekday), Some(hour)) = (opened_weekday(x), opened_hour(x)) {
             let cell = heat.entry((weekday, hour)).or_default();
             cell.0 += x.net();
             cell.1 += x.r.unwrap_or(0.0);
-            cell.2 += 1;
+            cell.2.push(x.trade.key.clone());
         }
     }
 
@@ -278,10 +280,10 @@ pub(crate) fn analyse(snapshot: &Snapshot, range: Range, today: NaiveDate) -> An
         by_side,
         heat: heat
             .into_iter()
-            .map(|((weekday, hour), (net, r, trades))| HeatCell { weekday, hour, net, r, trades })
+            .map(|((weekday, hour), (net, r, keys))| HeatCell { weekday, hour, net, r, keys })
             .collect(),
         mistakes,
-        r_buckets: metrics::r_distribution(&samples),
+        r_buckets: metrics::r_buckets(&samples),
         r_trades,
         avg_r,
         beyond_two_r: r_values.iter().filter(|r| **r < -2.0).count(),
@@ -336,16 +338,18 @@ pub(crate) fn account_title(snapshot: &Snapshot, id: i64) -> Option<String> {
     snapshot.accounts.iter().find(|a| a.id == id).map(Account::title)
 }
 
-/// The balance the account `account` has now: its own results from its starting balance, as
-/// [`violations`] rebuilds it. Not the balance of every account chosen together, which made the
-/// risk of a $500 account beside a $1,000,000 demo look like nothing.
-fn account_balance(snapshot: &Snapshot, account: i64) -> f64 {
+/// The balance of the account `account` before a trade opened at a server time: its own results
+/// from its starting balance (deposits are not in the snapshot). Not the balance of every account
+/// chosen together, which made the risk of a $500 account beside a $1,000,000 demo look like
+/// nothing; and not the balance now, which after a large loss made that loss look larger.
+fn balance_at(snapshot: &Snapshot, account: i64) -> impl Fn(i64) -> f64 + use<> {
     let rows: Vec<&TradeRow> =
         snapshot.rows.iter().filter(|row| row.trade.key.account_id == account && row.trade.is_closed()).collect();
     let samples = closed_samples(&rows);
     let start =
         snapshot.accounts.iter().find(|a| a.id == account).map_or(0.0, |a| metrics::start_balance(a, &samples, &[]));
-    metrics::equity_curve(&samples, start, &[]).last().map_or(start, |point| point.balance)
+    let curve = metrics::equity_curve(&samples, start, &[]);
+    move |ms| curve.iter().take_while(|p| p.time_ms <= ms).last().map_or(start, |p| p.balance)
 }
 
 /// How far the trades closed `today` on `account` have gone toward each limit of `rules`.
@@ -357,7 +361,7 @@ pub(crate) fn discipline_today(snapshot: &Snapshot, account: i64, rules: &Rules,
         .filter(|row| row.trade.key.account_id == account && row.trade.is_closed())
         .filter(|row| clock.day(row.sort_time()) == today)
         .collect();
-    metrics::rule_usage(rules, &closed_samples(&rows), account_balance(snapshot, account))
+    metrics::rule_usage(rules, &closed_samples(&rows), balance_at(snapshot, account))
 }
 
 /// The rules broken by the trades of the chosen accounts, oldest first. The balance a trade is
@@ -371,15 +375,7 @@ pub(crate) fn violations(snapshot: &Snapshot, rules: &[(i64, Rules)]) -> Vec<Vio
             .iter()
             .filter(|row| row.trade.key.account_id == *account_id && row.trade.is_closed())
             .collect();
-        let samples = closed_samples(&rows);
-        let start = snapshot
-            .accounts
-            .iter()
-            .find(|a: &&Account| a.id == *account_id)
-            .map_or(0.0, |account| metrics::start_balance(account, &samples, &[]));
-        let curve = metrics::equity_curve(&samples, start, &[]);
-        let balance_at = |ms: i64| curve.iter().take_while(|p| p.time_ms <= ms).last().map_or(start, |p| p.balance);
-        all.extend(rules::evaluate(account_rules, &samples, balance_at, clock));
+        all.extend(rules::evaluate(account_rules, &closed_samples(&rows), balance_at(snapshot, *account_id), clock));
     }
     all.sort_by_key(|v| v.day);
     all
@@ -513,8 +509,10 @@ mod tests {
         let a = analyse(&snapshot, Range::Days30, today());
         let weekdays: Vec<(Weekday, usize)> = a.by_weekday.iter().map(|(day, g)| (*day, g.trades)).collect();
         assert_eq!(weekdays, [(Weekday::Mon, 2), (Weekday::Tue, 1)]);
-        assert!(a.heat.contains(&HeatCell { weekday: 0, hour: 8, net: 100.0, r: 0.0, trades: 1 }));
-        assert!(a.heat.contains(&HeatCell { weekday: 0, hour: 22, net: -40.0, r: 0.0, trades: 1 }));
+        let winner = key_of(&snapshot, "EURUSD", 100.0);
+        let loser = key_of(&snapshot, "EURUSD", -40.0);
+        assert!(a.heat.contains(&HeatCell { weekday: 0, hour: 8, net: 100.0, r: 0.0, keys: vec![winner] }));
+        assert!(a.heat.contains(&HeatCell { weekday: 0, hour: 22, net: -40.0, r: 0.0, keys: vec![loser] }));
         let sessions: Vec<&str> = a.by_session.iter().map(|g| g.label.as_str()).collect();
         assert_eq!(
             sessions,
@@ -622,7 +620,8 @@ mod tests {
         assert!(closest_to_limits(&snapshot, &[(trading, Rules::default())], monday).is_none());
         assert_eq!(account_title(&snapshot, trading).as_deref(), Some("1 · S"), "named as every page names it");
         // Risk in percent is measured on the account's own balance (the 1000 it reported).
-        assert!((account_balance(&snapshot, trading) - 1000.0).abs() < 1e-6, "{}", account_balance(&snapshot, trading));
+        let now = balance_at(&snapshot, trading)(i64::MAX);
+        assert!((now - 1000.0).abs() < 1e-6, "{now}");
     }
 
     #[test]

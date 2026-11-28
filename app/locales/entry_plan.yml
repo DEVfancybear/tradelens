@@ -20,6 +20,9 @@ entry_plan.not_linked:
 entry_plan.timeframe:
   vi: "Khung vào lệnh"
   en: "Entry timeframe"
+entry_plan.timeframe_placeholder:
+  vi: "Thêm khung, vd. M30, rồi Enter"
+  en: "Add a timeframe, e.g. M30, then Enter"
 entry_plan.grade:
   vi: "Hạng setup"
   en: "Setup grade"

@@ -2,13 +2,13 @@
 //! Design: `docs/design/screens/dashboard.html`: the headline figures, the balance and R
 //! curves, the latest trades, today's discipline, the month's calendar and the result by symbol.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use chrono::Datelike;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use tradelens_core::{
-    DbError, Rules,
+    DbError, Rules, TradeKey,
     metrics::{RuleKind, RuleUsage, Unit},
 };
 
@@ -17,9 +17,9 @@ use crate::{
     format::{self, Sign},
     insight::{self, Analysis},
     nav::{self, Route},
-    snapshot::{Range, Snapshot},
+    snapshot::{Range, Snapshot, TradeRow},
     store::{Load, Reading, Store, query, store},
-    trade_list::Filter,
+    trade_list::{Filter, Focus, Outcome},
     ui::{
         chart::equity_chart,
         charts::{DivergingItem, diverging_bars},
@@ -29,7 +29,7 @@ use crate::{
         icons::Icon,
         layout::{columns, titled_card},
         month_grid::mini_month,
-        parts::{empty_state, page_with, stat_tile, stat_tile_with, warning_banner},
+        parts::{empty_state, page_with, stat_tile_button, warning_banner},
         r_chart::r_curve_chart,
         table::recent_trades,
     },
@@ -146,6 +146,82 @@ fn net_note(s: &Snapshot) -> String {
     }
 }
 
+/// The trades a headline tile stands for, which pressing it opens on the trades page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Behind {
+    /// Every trade closed in the range: the net result, the profit factor, the expectancy.
+    Closed,
+    /// The range's winners, for the win rate; the outcome filter there turns to the losers.
+    Wins,
+    /// The trades of the deepest fall of the balance (or of R).
+    Drawdown,
+    /// The range's trades that have an R.
+    WithR,
+}
+
+/// The trades page's filter that shows the trades behind a tile, said with the range's name.
+fn filter_behind(snapshot: &Snapshot, behind: Behind, range: &str) -> Filter {
+    let closed: Vec<&TradeRow> = snapshot.rows_in_range().filter(|row| row.trade.is_closed()).collect();
+    let all = || closed.iter().map(|row| row.key().clone()).collect();
+    let (title, keys): (String, BTreeSet<TradeKey>) = match behind {
+        Behind::Closed | Behind::Wins => (t!("dashboard.behind.closed", range = range), all()),
+        Behind::WithR => (
+            t!("dashboard.behind.with_r", range = range),
+            closed.iter().filter(|row| row.r.is_some()).map(|row| row.key().clone()).collect(),
+        ),
+        Behind::Drawdown => {
+            (t!("dashboard.behind.drawdown", range = range), snapshot.drawdown.iter().cloned().collect())
+        }
+    };
+    let outcome = if behind == Behind::Wins { Outcome::Win } else { Outcome::All };
+    Filter { outcome, focus: Some(Focus { title, keys }), ..Filter::default() }
+}
+
+/// Whether any trade stands behind a tile, so that pressing it never opens an empty list.
+fn has_behind(snapshot: &Snapshot, behind: Behind) -> bool {
+    match behind {
+        Behind::Closed => snapshot.stats.trades > 0,
+        Behind::Wins => snapshot.stats.wins > 0,
+        Behind::Drawdown => !snapshot.drawdown.is_empty(),
+        Behind::WithR => snapshot.stats.r_trades > 0,
+    }
+}
+
+/// What the last tile counts: the trades with an R in money, every closed trade in R.
+fn r_tile_behind(snapshot: &Snapshot) -> Behind {
+    if snapshot.unit() == Unit::R { Behind::Closed } else { Behind::WithR }
+}
+
+/// Opens the trades page on the trades behind a tile.
+fn open_behind(behind: Behind) {
+    let store = store();
+    let range = store.range.get_untracked().describe();
+    store.trade_filter.set(filter_behind(&store.snapshot_now(), behind, &range));
+    nav::go(Route::Trades);
+}
+
+/// The net result of the range, in money or (without money) in R, coloured by its sign.
+fn net_figure(s: &Snapshot) -> (String, Tone) {
+    let text = match s.unit() {
+        Unit::Money => money(s, s.stats.net, Sign::Always),
+        Unit::R => format::r_text(Some(s.stats.total_r)),
+    };
+    let tone = Tone::of_amount(&text);
+    (text, tone)
+}
+
+/// The line under the profit factor: what was won and lost, or what the R figure is.
+fn pf_note(s: &Snapshot) -> String {
+    match s.unit() {
+        Unit::Money => t!(
+            "dashboard.pf_note.money",
+            profit = money(s, s.stats.gross_profit, Sign::OnlyNegative),
+            loss = money(s, -s.stats.gross_loss, Sign::OnlyNegative)
+        ),
+        Unit::R => t!("dashboard.pf_note.r"),
+    }
+}
+
 /// The headline numbers of the chosen accounts and range: in money, or in R when none of the
 /// trades in view has money (a journal kept in R), so that no tile ever says `$0.00`. With a mix,
 /// the money figures cover the trades that have money and say so.
@@ -166,67 +242,61 @@ fn stat_row() -> impl IntoElement {
             if snapshot.stats.trades == 0 { String::new() } else { pick(&snapshot) }
         }
     };
+    let pressable = move |behind: Behind| move || has_behind(&store.snapshot(), behind);
     view()
         .flex_row()
         .flex_wrap()
         .gap_4()
-        .child(stat_tile_with(
+        .child(stat_tile_button(
+            "Net P/L",
             move || if unit() == Unit::R { "Net R" } else { "Net P/L" },
-            figure(|s| {
-                let text = match s.unit() {
-                    Unit::Money => money(s, s.stats.net, Sign::Always),
-                    Unit::R => format::r_text(Some(s.stats.total_r)),
-                };
-                let tone = Tone::of_amount(&text);
-                (text, tone)
-            }),
+            figure(net_figure),
             move || {
                 let snapshot = store.snapshot();
                 if snapshot.stats.trades == 0 { t!("dashboard.none_hint") } else { net_note(&snapshot) }
             },
+            pressable(Behind::Closed),
+            || open_behind(Behind::Closed),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            "Win rate",
             "Win rate",
             figure(|s| {
                 (if s.stats.trades == 0 { "—".to_owned() } else { format::percent(s.stats.win_rate) }, Tone::Neutral)
             }),
             note(|s| t!("dashboard.win_note", wins = s.stats.wins, losses = s.stats.losses)),
+            pressable(Behind::Wins),
+            || open_behind(Behind::Wins),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
             "Profit Factor",
-            figure(|s| {
-                let factor = match s.unit() {
-                    Unit::Money => s.stats.profit_factor,
-                    Unit::R => s.stats.profit_factor_r,
-                };
-                (format::ratio(factor), Tone::Neutral)
-            }),
-            note(|s| match s.unit() {
-                Unit::Money => t!(
-                    "dashboard.pf_note.money",
-                    profit = money(s, s.stats.gross_profit, Sign::OnlyNegative),
-                    loss = money(s, -s.stats.gross_loss, Sign::OnlyNegative)
-                ),
-                Unit::R => t!("dashboard.pf_note.r"),
-            }),
+            "Profit Factor",
+            figure(pf_figure),
+            note(pf_note),
+            pressable(Behind::Closed),
+            || open_behind(Behind::Closed),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
             "Expectancy",
-            figure(|s| {
-                let text = match s.unit() {
-                    Unit::Money => money(s, s.stats.expectancy, Sign::Always),
-                    Unit::R => format::r_average(s.stats.avg_r),
-                };
-                let tone = Tone::of_amount(&text);
-                (text, tone)
-            }),
+            "Expectancy",
+            figure(expectancy_figure),
             note(|s| match s.unit() {
                 Unit::Money => t!("dashboard.expectancy_note.money"),
                 Unit::R => t!("dashboard.expectancy_note.r"),
             }),
+            pressable(Behind::Closed),
+            || open_behind(Behind::Closed),
         ))
-        .child(stat_tile("Max drawdown", figure(drawdown_figure), note(drawdown_note)))
-        .child(stat_tile_with(
+        .child(stat_tile_button(
+            "Max drawdown",
+            "Max drawdown",
+            figure(drawdown_figure),
+            note(drawdown_note),
+            pressable(Behind::Drawdown),
+            || open_behind(Behind::Drawdown),
+        ))
+        .child(stat_tile_button(
+            t!("dashboard.avg_r"),
             move || if unit() == Unit::R { t!("dashboard.closed_trades") } else { t!("dashboard.avg_r") },
             figure(|s| match s.unit() {
                 Unit::R => (s.stats.trades.to_string(), Tone::Neutral),
@@ -240,7 +310,31 @@ fn stat_row() -> impl IntoElement {
                 Unit::R => t!("dashboard.r_note.r", trades = format::trade_count(s.stats.r_trades)),
                 Unit::Money => t!("dashboard.r_note.money", trades = format::trade_count(s.stats.r_trades)),
             }),
+            move || {
+                let snapshot = store.snapshot();
+                has_behind(&snapshot, r_tile_behind(&snapshot))
+            },
+            move || open_behind(r_tile_behind(&store.snapshot_now())),
         ))
+}
+
+/// The Profit Factor tile's figure, in money or in R as the trades in view are kept.
+fn pf_figure(s: &Snapshot) -> (String, Tone) {
+    let factor = match s.unit() {
+        Unit::Money => s.stats.profit_factor,
+        Unit::R => s.stats.profit_factor_r,
+    };
+    (format::ratio(factor), Tone::Neutral)
+}
+
+/// The Expectancy tile's figure: the average result of a trade, in money or in R.
+fn expectancy_figure(s: &Snapshot) -> (String, Tone) {
+    let text = match s.unit() {
+        Unit::Money => money(s, s.stats.expectancy, Sign::Always),
+        Unit::R => format::r_average(s.stats.avg_r),
+    };
+    let tone = Tone::of_amount(&text);
+    (text, tone)
 }
 
 /// The big chart: the balance with its drawdown, or the running total of R.

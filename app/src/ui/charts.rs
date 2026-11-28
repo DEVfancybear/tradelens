@@ -5,6 +5,8 @@
 //! The upright bars are an `nsh_base::plot`; the heatmap and the diverging bars are views,
 //! because each of their cells and rows carries text the trader reads and tests find.
 
+use std::rc::Rc;
+
 use nsh_base::{
     button,
     plot::{BandScale, BarCornerRadii, Scale, bar, grid, plot},
@@ -14,10 +16,11 @@ use nsh_core::{
     element::{RowAccessor, Rows},
     prelude::*,
 };
+use tradelens_core::TradeKey;
 
 use super::{
     chips::Tone,
-    parts::empty_state,
+    parts::{FIGURE_MIN_SCALE, empty_state},
     theme::{self as tokens, loss, profit},
 };
 
@@ -33,6 +36,8 @@ pub(crate) struct BarItem {
     pub(crate) value: f64,
     /// The bar's colour.
     pub(crate) tone: Tone,
+    /// Whether the column opens something when pressed: not an empty bucket of a histogram.
+    pub(crate) pressable: bool,
 }
 
 impl BarItem {
@@ -50,7 +55,7 @@ impl BarItem {
         } else {
             Tone::Neutral
         };
-        Self { label: label.into(), caption: caption.into(), shown: shown.into(), value, tone }
+        Self { label: label.into(), caption: caption.into(), shown: shown.into(), value, tone, pressable: true }
     }
 }
 
@@ -118,13 +123,16 @@ fn bars_plot(items: &[BarItem], height: f32, label: SharedString) -> impl IntoEl
 
 /// Upright bars side by side, one per item: the value above, the bars between, then the name
 /// and its caption. `items` is read again when it changes; `label` is what screen readers say
-/// of the chart and `height` the bars' area.
+/// of the chart and `height` the bars' area. Each column (the value, the bar and the name) is
+/// pressable: `on_pick` gets the index of the item pressed.
 pub(crate) fn bar_chart(
     items: impl Fn() -> Vec<BarItem> + 'static,
     label: impl Into<SharedString>,
     height: f32,
+    on_pick: impl Fn(usize) + 'static,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
+    let on_pick: Rc<dyn Fn(usize)> = Rc::new(on_pick);
     dynamic(move || {
         let items = items();
         untracked(|| {
@@ -141,6 +149,8 @@ pub(crate) fn bar_chart(
                     .font_family(tokens::mono)
                     .tabular_nums()
                     .number_of_lines(1)
+                    // Smaller in a narrow column rather than cut after its sign.
+                    .shrink_to_fit(FIGURE_MIN_SCALE)
                     .text_color(move || tone_ink(tone))
             }));
             let names = view().flex_row().children(items.iter().map(|item| {
@@ -157,17 +167,43 @@ pub(crate) fn bar_chart(
                             .text_color(move || theme().muted_foreground),
                     )
             }));
-            view().gap_2().child(values).child(bars_plot(&items, height, label.clone())).child(names).into_element()
+            let chart = view().gap_2().child(values).child(bars_plot(&items, height, label.clone())).child(names);
+            // One press target over each column, laid out as the values and names are; a column
+            // with nothing to open keeps its place empty.
+            let targets =
+                view().absolute().inset(px(0.0)).flex_row().children(items.iter().enumerate().map(|(at, item)| {
+                    if !item.pressable {
+                        return view().flex_1().min_w(px(0.0)).into_element();
+                    }
+                    let on_pick = Rc::clone(&on_pick);
+                    button()
+                        .cursor_pointer()
+                        .on_press(move || on_pick(at))
+                        .accessibility_label(t!("ui.charts.open_trades", label = item.label, shown = item.shown))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .rounded(move || theme().radius)
+                        .hover(|s| s.bg(move || theme().accent.opacity(HOVER_VEIL)))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+                        .into_element()
+                }));
+            view().child(chart).child(targets).into_element()
         })
     })
 }
 
+/// How opaque the hover fill over a pressable chart column or cell is: enough to show which one
+/// the pointer is on, light enough to read the bar under it.
+const HOVER_VEIL: f32 = 0.35;
+
 /// A histogram: bars of counts per bucket, the buckets below zero red and the others green.
-/// `buckets` is `(name, count, below_zero)` in order.
+/// `buckets` is `(name, count, below_zero)` in order; `on_pick` gets the index of the bucket
+/// pressed, and an empty bucket is not pressable.
 pub(crate) fn histogram(
     buckets: impl Fn() -> Vec<(String, usize, bool)> + 'static,
     label: impl Into<SharedString>,
     height: f32,
+    on_pick: impl Fn(usize) + 'static,
 ) -> impl IntoElement {
     bar_chart(
         move || {
@@ -181,12 +217,14 @@ pub(crate) fn histogram(
                         shown: count.to_string(),
                         value,
                         tone: if below_zero { Tone::Loss } else { Tone::Profit },
+                        pressable: count > 0,
                     }
                 })
                 .collect()
         },
         label,
         height,
+        on_pick,
     )
 }
 
@@ -195,6 +233,10 @@ pub(crate) fn histogram(
 pub(crate) struct HeatValue {
     pub(crate) value: f64,
     pub(crate) description: String,
+    /// The trades of the cell, which pressing it opens.
+    pub(crate) keys: Vec<TradeKey>,
+    /// What the trades list calls them once opened.
+    pub(crate) title: String,
 }
 
 /// The rows and columns of a [`heatmap`]; `cells[row][column]` is `None` where nothing happened.
@@ -225,8 +267,13 @@ fn heat_strength(value: f64, peak: f64) -> f32 {
 }
 
 /// A grid of cells coloured by their value: green for gains, red for losses, darker the
-/// larger the result against the grid's strongest cell.
-pub(crate) fn heatmap(grid: impl Fn() -> HeatGrid + 'static) -> impl IntoElement {
+/// larger the result against the grid's strongest cell. A cell with trades is pressable and
+/// hands its value to `on_pick`.
+pub(crate) fn heatmap(
+    grid: impl Fn() -> HeatGrid + 'static,
+    on_pick: impl Fn(&HeatValue) + 'static,
+) -> impl IntoElement {
+    let on_pick: Rc<dyn Fn(&HeatValue)> = Rc::new(on_pick);
     dynamic(move || {
         let grid = grid();
         untracked(|| {
@@ -257,17 +304,36 @@ pub(crate) fn heatmap(grid: impl Fn() -> HeatGrid + 'static) -> impl IntoElement
                             .text_color(move || theme().muted_foreground),
                     )
                     .children(row.iter().map(|cell| {
-                        let slot = view().flex_1().min_w(px(0.0)).h(px(HEAT_CELL_HEIGHT)).rounded(px(4.0));
-                        match cell {
-                            Some(c) => {
-                                let strength = heat_strength(c.value, peak);
-                                let gain = c.value >= 0.0;
-                                slot.accessible(true).label(c.description.clone()).bg(move || {
-                                    if gain { profit().opacity(strength) } else { loss().opacity(strength) }
+                        let Some(c) = cell else {
+                            return view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .h(px(HEAT_CELL_HEIGHT))
+                                .rounded(px(4.0))
+                                .bg(move || theme().secondary.opacity(0.5))
+                                .into_element();
+                        };
+                        let strength = heat_strength(c.value, peak);
+                        let gain = c.value >= 0.0;
+                        let on_pick = Rc::clone(&on_pick);
+                        let picked = c.clone();
+                        button()
+                            .cursor_pointer()
+                            .on_press(move || on_pick(&picked))
+                            .accessibility_label(c.description.clone())
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .h(px(HEAT_CELL_HEIGHT))
+                            .rounded(px(4.0))
+                            .bg(move || if gain { profit().opacity(strength) } else { loss().opacity(strength) })
+                            .hover(move |s| {
+                                s.bg(move || {
+                                    let full = (strength + HOVER_VEIL).min(1.0);
+                                    if gain { profit().opacity(full) } else { loss().opacity(full) }
                                 })
-                            }
-                            None => slot.bg(move || theme().secondary.opacity(0.5)),
-                        }
+                            })
+                            .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+                            .into_element()
                     }))
             });
             view().gap_1().child(header).children(body).into_element()

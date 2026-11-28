@@ -639,7 +639,7 @@ fn reason_field(reason: Signal<Option<String>>, reasons: Reading<Vec<CatalogItem
             t!("missed.reason_placeholder"),
             move || reasons.value().map_or_default(|all| all.to_vec()),
             move || reason.get().into_iter().collect(),
-            move |key, on| reason.set(on.then(|| key.to_owned())),
+            move |key, _, on| reason.set(on.then(|| key.to_owned())),
         ),
     )
 }

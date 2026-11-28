@@ -214,3 +214,9 @@ accounts.violations.more.one:
 accounts.violations.more.other:
   vi: "…và %{n} vi phạm cũ hơn"
   en: "…and %{n} older violations"
+accounts.violations.open:
+  vi: "Xem lệnh của vi phạm %{day}: %{text}"
+  en: "Show the trades of the violation on %{day}: %{text}"
+accounts.violations.focus:
+  vi: "Vi phạm %{day}"
+  en: "Violation %{day}"

@@ -37,9 +37,6 @@ const REPORT_FILES: Accept =
 /// What the Notion importer takes: the CSV, or the zip Notion writes with the images beside it.
 const NOTION_FILES: Accept = Accept { name: || t!("data_sources.accept.notion"), extensions: &["csv", "zip"] };
 
-/// What the trader runs, in `python/`, to write the history of the open terminal to a file.
-const PYTHON_COMMAND: &str = "python tradelens_sync.py --days 365 --out deals.json";
-
 /// How many skipped rows a Notion summary spells out; the rest are counted.
 const ISSUES_SHOWN: usize = 10;
 
@@ -67,28 +64,7 @@ pub(crate) fn data_sources() -> impl IntoElement {
                     .child(report_import_card())
                     .child(notion_import_card()),
             )
-            .child(view().w(px(420.0)).gap_6().child(python_card()).child(import_log_card())),
-    )
-}
-
-/// How to export the history of the open terminal with the Python script.
-fn python_card() -> impl IntoElement {
-    card(
-        t!("data_sources.python.title"),
-        view()
-            .gap_3()
-            .child(text(t!("data_sources.python.body")).text_sm().text_color(move || theme().muted_foreground))
-            .child(
-                view()
-                    .gap_1()
-                    .p_3()
-                    .rounded(move || theme().radius)
-                    .bg(move || theme().background)
-                    .border_1()
-                    .border_color(move || theme().border)
-                    .child(figure_text(|| "pip install -r requirements.txt".to_owned()).text_xs())
-                    .child(figure_text(|| PYTHON_COMMAND.to_owned()).text_xs()),
-            ),
+            .child(view().w(px(420.0)).gap_6().child(import_log_card())),
     )
 }
 

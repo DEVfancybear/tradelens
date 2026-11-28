@@ -105,7 +105,7 @@ pub(crate) fn summarise(snapshot: &Snapshot, picked: &[usize]) -> Summary {
     }
 }
 
-const OUTCOMES: &[Outcome] = &[Outcome::All, Outcome::Win, Outcome::Loss];
+const OUTCOMES: &[Outcome] = &[Outcome::All, Outcome::Win, Outcome::Loss, Outcome::Breakeven];
 const DIRECTIONS: &[Direction] = &[Direction::All, Direction::Buy, Direction::Sell];
 const ANY: &str = "";
 
@@ -114,6 +114,7 @@ fn outcome_label(outcome: Outcome) -> String {
         Outcome::All => t!("common.all"),
         Outcome::Win => t!("trades.outcome.win"),
         Outcome::Loss => t!("trades.outcome.loss"),
+        Outcome::Breakeven => t!("trades.outcome.breakeven"),
     }
 }
 

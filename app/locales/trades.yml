@@ -20,6 +20,9 @@ trades.outcome.win:
 trades.outcome.loss:
   vi: "Thua"
   en: "Loss"
+trades.outcome.breakeven:
+  vi: "Hoà"
+  en: "Break-even"
 trades.filter.search:
   vi: "Tìm lệnh"
   en: "Search trades"

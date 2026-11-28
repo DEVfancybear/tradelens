@@ -14,7 +14,7 @@ use tradelens_core::{
     rules::{self, ViolationKind},
 };
 
-use super::account_trades;
+use super::{account_trades, catalog_tags::catalog_tags};
 use crate::i18n::plural;
 use crate::{
     format,
@@ -311,23 +311,10 @@ fn load_choices(db: &Db, account: Option<i64>) -> Result<Choices, DbError> {
     })
 }
 
-/// What a drop-down of the dialog stores for an option: its key, or its label (the plan keeps
-/// the timeframe as the trader reads it, `M15`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stores {
-    Key,
-    Label,
-}
-
-fn choices_of(items: &[CatalogItem], stores: Stores) -> Vec<Choice> {
+/// The options of a drop-down over a catalog, by key, after "not chosen".
+fn choices_of(items: &[CatalogItem]) -> Vec<Choice> {
     let mut choices = vec![Choice::new("", t!("entry_plan.not_chosen"))];
-    choices.extend(items.iter().filter(|i| !i.archived).map(|i| {
-        let value = match stores {
-            Stores::Key => i.key.clone(),
-            Stores::Label => i.label.clone(),
-        };
-        Choice::new(value, i.label.clone())
-    }));
+    choices.extend(items.iter().filter(|i| !i.archived).map(|i| Choice::new(i.key.clone(), i.label.clone())));
     choices
 }
 
@@ -384,7 +371,6 @@ fn catalog_pick(
     label: impl Into<SharedString>,
     choices: Reading<Choices>,
     pick: fn(&Choices) -> &Vec<CatalogItem>,
-    stores: Stores,
     value: Signal<Option<String>>,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
@@ -392,11 +378,59 @@ fn catalog_pick(
         label.clone(),
         select_value(
             label,
-            move || choices_of(pick(&choices.value().unwrap_or_default()), stores),
+            move || choices_of(pick(&choices.value().unwrap_or_default())),
             move || SharedString::from(key_or_empty(value.get().as_deref())),
             move |chosen| value.set(key_of_choice(&chosen)),
         ),
     )
+}
+
+/// The timeframe of the plan, one of the trader's list, which is kept here too: a new one is typed
+/// and Enter adds and picks it, the ✕ after one removes it from the list. The plan keeps the
+/// timeframe as the trader reads it (`M15`), not the option's key.
+fn timeframe_pick(choices: Reading<Choices>, timeframe: Signal<Option<String>>) -> impl IntoElement {
+    let items = move || {
+        let listed = choices.value().map_or_default(|c| c.timeframes.clone());
+        with_plan_timeframe(listed, timeframe.get().as_deref())
+    };
+    let label: SharedString = t!("entry_plan.timeframe").into();
+    half(
+        label.clone(),
+        catalog_tags(
+            CatalogKind::Timeframe,
+            label,
+            t!("entry_plan.timeframe_placeholder"),
+            items,
+            move || picked_keys(&items(), timeframe.get().as_deref()),
+            move |_, label, on| timeframe.set(on.then(|| label.to_owned())),
+        ),
+    )
+}
+
+/// The trader's timeframes, and the plan's own as a kept option when no option has its name (a
+/// plan written with a timeframe the list does not hold): shown on, and turned off to clear it.
+fn with_plan_timeframe(mut items: Vec<CatalogItem>, timeframe: Option<&str>) -> Vec<CatalogItem> {
+    if let Some(timeframe) = timeframe
+        && !items.iter().any(|i| i.label.eq_ignore_ascii_case(timeframe))
+    {
+        items.push(CatalogItem {
+            id: 0,
+            kind: CatalogKind::Timeframe,
+            // Never the key of a listed option, which would turn that option on too.
+            key: format!("plan:{timeframe}"),
+            label: timeframe.to_owned(),
+            color: None,
+            position: i32::MAX,
+            archived: true,
+        });
+    }
+    items
+}
+
+/// The keys of the options whose label is the plan's timeframe (`m15` picks `M15`).
+fn picked_keys(items: &[CatalogItem], timeframe: Option<&str>) -> Vec<String> {
+    let Some(timeframe) = timeframe else { return Vec::new() };
+    items.iter().filter(|i| i.label.eq_ignore_ascii_case(timeframe)).map(|i| i.key.clone()).collect()
 }
 
 /// The setup, timeframe, grade, feeling and checklist the trader may add to the plan.
@@ -431,21 +465,15 @@ fn setup_fields(fields: Fields, choices: Reading<Choices>) -> impl IntoElement {
                         move |v| playbook.set(v.parse().ok()),
                     ),
                 ))
-                .child(catalog_pick(
-                    t!("entry_plan.timeframe"),
-                    choices,
-                    |c| &c.timeframes,
-                    Stores::Label,
-                    fields.timeframe,
-                )),
+                .child(timeframe_pick(choices, fields.timeframe)),
         )
         .child(
             view()
                 .flex_row()
                 .flex_wrap()
                 .gap_4()
-                .child(catalog_pick(t!("entry_plan.grade"), choices, |c| &c.grades, Stores::Key, fields.grade))
-                .child(catalog_pick(t!("entry_plan.emotion"), choices, |c| &c.emotions, Stores::Key, fields.emotion)),
+                .child(catalog_pick(t!("entry_plan.grade"), choices, |c| &c.grades, fields.grade))
+                .child(catalog_pick(t!("entry_plan.emotion"), choices, |c| &c.emotions, fields.emotion)),
         )
         .child(field(
             t!("entry_plan.checklist"),
@@ -652,6 +680,29 @@ mod tests {
     use tradelens_core::Rules;
 
     use super::*;
+
+    #[test]
+    fn the_plans_timeframe_picks_the_option_of_that_name_whatever_its_case() {
+        let option = |key: &str, label: &str| CatalogItem {
+            id: 0,
+            kind: CatalogKind::Timeframe,
+            key: key.into(),
+            label: label.into(),
+            color: None,
+            position: 0,
+            archived: false,
+        };
+        let items = [option("m15", "M15"), option("custom_1", "M30")];
+        assert_eq!(picked_keys(&items, Some("m30")), ["custom_1"]);
+        assert_eq!(picked_keys(&items, Some("H4")), Vec::<String>::new(), "not in the list: nothing is on");
+        assert_eq!(picked_keys(&items, None), Vec::<String>::new());
+
+        let kept = with_plan_timeframe(items.to_vec(), Some("15m"));
+        assert_eq!(picked_keys(&kept, Some("15m")), ["plan:15m"], "a timeframe the list lacks still shows on");
+        assert!(kept.last().is_some_and(|i| i.archived && i.label == "15m"), "kept, so it has no ✕");
+        assert_eq!(with_plan_timeframe(items.to_vec(), Some("m15")), items, "a listed one adds nothing");
+        assert_eq!(with_plan_timeframe(items.to_vec(), None), items);
+    }
 
     /// The plan of position 77 of `account`, a buy of 0.5 XAUUSD the journal has not stored yet.
     fn request_for(account_id: i64) -> PlanRequest {

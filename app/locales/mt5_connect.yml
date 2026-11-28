@@ -130,3 +130,15 @@ mt5_connect.sign_out:
 mt5_connect.manage:
   vi: "Quản lý"
   en: "Manage"
+mt5_connect.remove_saved.label:
+  vi: "Xoá tài khoản đã lưu %{account}"
+  en: "Remove the saved account %{account}"
+mt5_connect.remove_saved.title:
+  vi: "Xoá tài khoản đã lưu?"
+  en: "Remove the saved account?"
+mt5_connect.remove_saved.body:
+  vi: "Bỏ %{account} khỏi danh sách: ngắt kết nối, xoá mật khẩu đã lưu (nếu có) và bản terminal riêng của tài khoản. Lệnh đã vào nhật ký vẫn giữ nguyên."
+  en: "Take %{account} off the list: disconnect it and delete its saved password (if any) and its own terminal copy. Trades already in the journal are kept."
+mt5_connect.remove_saved.confirm:
+  vi: "Xoá"
+  en: "Remove"

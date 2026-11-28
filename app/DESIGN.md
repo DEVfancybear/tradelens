@@ -39,7 +39,7 @@ Lưới 4 pt; trang lề 32, thẻ đệm 20, khoảng giữa thẻ 24. Bo `radi
 
 | Component | File | Trạng thái |
 |---|---|---|
-| `page`, `page_with`, `page_fill`, `card`, `stat_tile`, `empty_state`, `warning_banner(message)` (một dòng cảnh báo quy tắc, `role` Alert) | `parts.rs` | có |
+| `page`, `page_with`, `page_fill`, `card`, `stat_tile`, `stat_tile_button` (thẻ số bấm được), `empty_state`, `warning_banner(message)` (một dòng cảnh báo quy tắc, `role` Alert) | `parts.rs` | có |
 | `parts::property_row(label, control)` (hàng nhãn + điều khiển đơn giản, khác `properties`) | `parts.rs` | có |
 | `action` / `action_when` (Primary / Secondary / Ghost / Destructive: nền `destructive`, chữ `destructive-foreground`, hover mờ 0.9, tắt như các nút khác); nút tắt có một dáng chung (nền `muted`, chữ `muted-foreground`, mờ, không hover) | `controls.rs` | có |
 | `link(label, on_press)` (liên kết chữ `primary`, gạch chân khi rê chuột: "Xem tất cả", "Mở lịch"…) | `controls.rs` | có |
@@ -63,7 +63,7 @@ Lưới 4 pt; trang lề 32, thẻ đệm 20, khoảng giữa thẻ 24. Bo `radi
 | `chip`, `pnl_text`, `figure_text` | `chips.rs` | có |
 | `trades_table`, `recent_trades` | `table.rs` | có |
 | `equity_chart` | `chart.rs` | có |
-| `bar_chart(items, label, height)` + `BarItem`, `histogram(buckets, label, height)`, `heatmap(grid)` + `HeatGrid`, `diverging_bars(items)` + `DivergingItem`, `mistake_cost_bar(name, trades, net, r, share)` | `charts.rs` | có |
+| `bar_chart(items, label, height, on_pick)` + `BarItem`, `histogram(buckets, label, height, on_pick)`, `heatmap(grid, on_pick)` + `HeatGrid` (cột và ô bấm được, mở trang Lệnh), `diverging_bars(items)` + `DivergingItem`, `mistake_cost_bar(name, trades, net, r, share)` | `charts.rs` | có |
 | `r_curve_chart(points, generation)` + `RPoint` (tổng R tích luỹ) | `r_chart.rs` | có |
 | `month_grid(weeks, figure, selected, currency, today, on_pick)` + `Figure`, `mini_month(weeks, today)` (tuần lấy từ `metrics::month_weeks`) | `month_grid.rs` | có |
 | `breakdown_table(name_title, rows, empty)` + `BreakdownRow` (bảng nhóm: lệnh, win rate, net, PF, R TB; cột số rộng đúng số dài nhất hoặc tiêu đề, cách nhau 20 pt khi thẻ đủ chỗ và 6 pt khi chật, tên chiếm phần còn lại; PF từ 50 trở lên hiện "50+") | `breakdown.rs` | có |

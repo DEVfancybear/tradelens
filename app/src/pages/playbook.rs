@@ -762,7 +762,7 @@ fn timeframe_field(frames: Signal<Vec<String>>, timeframes: Reading<Vec<CatalogI
         t!("playbook.form.timeframe_placeholder"),
         move || timeframes.value().map_or_default(|all| all.to_vec()),
         move || frames.get(),
-        move |key, on| {
+        move |key, _, on| {
             frames.update(|keys| {
                 keys.retain(|k| k != key);
                 if on {

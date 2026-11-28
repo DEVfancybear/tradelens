@@ -151,7 +151,7 @@ pub fn evaluate(
 
     if let Some(max) = limit(rules.max_risk_pct) {
         for sample in samples {
-            let Some(risk) = sample.trade.risk.filter(|r| *r > 0.0) else { continue };
+            let Some(risk) = sample.trade.risk_taken() else { continue };
             let balance = balance_at(sample.trade.open_time);
             if balance <= 0.0 {
                 continue;
@@ -320,6 +320,25 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, ViolationKind::RiskPerTrade(2.0, 1.5));
         assert_eq!(found[0].trade.as_ref().map(|k| k.position_id), Some(1));
+    }
+
+    #[test]
+    fn a_trade_without_a_stop_risked_what_it_lost() {
+        let trades = [
+            // No stop, lost 20 of 1000: 2 percent.
+            trade(1, "2026.11.20 09:00", "2026.11.20 10:00", -20.0, None),
+            // No stop, but it won: what it risked is not known.
+            trade(2, "2026.11.20 11:00", "2026.11.20 12:00", 500.0, None),
+            // A stop at 10 that slipped to a loss of 30: 3 percent.
+            trade(3, "2026.11.20 13:00", "2026.11.20 14:00", -30.0, Some(10.0)),
+            // A stop at 12 with a smaller loss: the stop counts.
+            trade(4, "2026.11.20 15:00", "2026.11.20 16:00", -5.0, Some(12.0)),
+        ];
+        let rules = Rules { max_risk_pct: Some(1.5), ..Rules::default() };
+        let found = evaluate(&rules, &samples(&trades), |_| 1000.0, clock());
+        let flagged: Vec<(i64, ViolationKind)> =
+            found.into_iter().filter_map(|v| v.trade.map(|k| (k.position_id, v.kind))).collect();
+        assert_eq!(flagged, [(1, ViolationKind::RiskPerTrade(2.0, 1.5)), (3, ViolationKind::RiskPerTrade(3.0, 1.5))]);
     }
 
     #[test]

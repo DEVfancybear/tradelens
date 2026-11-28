@@ -512,6 +512,15 @@ impl Trade {
         if self.time_known() { self.duration_secs() } else { None }
     }
 
+    /// The money the trade put at risk: its risk at the stop, or what it lost when that was more.
+    /// A trade without a stop, or one that slipped past it, risked at least what it lost. `None`
+    /// when neither is known (a winning trade without a stop, or one without money).
+    pub fn risk_taken(&self) -> Option<f64> {
+        let at_stop = self.risk.filter(|r| *r > 0.0);
+        let lost = Some(-self.net()).filter(|lost| self.money_known() && *lost > 0.0);
+        [at_stop, lost].into_iter().flatten().reduce(f64::max)
+    }
+
     /// What decides whether the trade won or lost: its money, or its R when it has no money.
     pub fn score(&self) -> f64 {
         self.result_r.unwrap_or_else(|| self.net())
