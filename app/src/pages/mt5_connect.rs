@@ -16,7 +16,8 @@ use crate::{
     ui::{
         chips::{Tone, chip, pnl_text},
         controls::{
-            Choice, Variant, action, action_when, confirm_then, root_owner, secret_field, select_value, text_field,
+            Choice, Variant, action, action_when, confirm_then, root_owner, secret_field, select_value_removable,
+            text_field,
         },
         files::{Accept, Pick, pick_files},
         forms::{check_box, switch_row},
@@ -145,8 +146,23 @@ fn setup_view(mt5: Mt5) -> impl IntoElement {
     })
 }
 
-/// The terminals the trader can choose: those found, then one picked with the file dialog.
-fn terminal_choices(state: &State, picked: Option<&PathBuf>) -> Vec<Choice> {
+/// The terminals the trader can choose: the MetaTrader terminals an account may be copied from
+/// ([`sources`]), then the copy of each account kept, named `login@server` as the settings keep it
+/// (choosing one fills in its login and server). `files` is the connection's folder
+/// ([`crate::mt5::folder`]), `None` when the app keeps its data in memory.
+fn terminal_choices(state: &State, picked: Option<&PathBuf>, files: Option<&Path>) -> Vec<Choice> {
+    let mut choices = sources(state, picked);
+    if let Some(files) = files {
+        choices.extend(crate::mt5::kept_copies(state, files).into_iter().map(|(account, copy)| {
+            Choice::new(copy.display().to_string(), account.to_string())
+                .removable(t!("mt5_connect.remove_saved.label", account = account))
+        }));
+    }
+    choices
+}
+
+/// The terminals an account may be copied from: those found, then one picked with the file dialog.
+fn sources(state: &State, picked: Option<&PathBuf>) -> Vec<Choice> {
     let mut choices: Vec<Choice> = state
         .setup
         .installs
@@ -159,16 +175,15 @@ fn terminal_choices(state: &State, picked: Option<&PathBuf>) -> Vec<Choice> {
     choices
 }
 
-/// The terminal the form signs in with: the one chosen, else the first offered.
+/// The terminal the form signs in with: the one chosen, else the first one an account may be copied
+/// from. An account's copy is never chosen: choosing one puts the form back on a source.
 fn chosen_terminal(state: &State, form: Form) -> Option<PathBuf> {
     let wanted = form.terminal.get_untracked();
-    let choices = terminal_choices(state, form.picked.get_untracked().as_ref());
-    choices
+    let sources = sources(state, form.picked.get_untracked().as_ref());
+    sources
         .iter()
         .find(|choice| choice.value.as_ref() == wanted.as_str())
-        // None chosen: the first terminal that is no copy the app made for an account.
-        .or_else(|| choices.iter().find(|choice| !crate::mt5::is_own_copy(Path::new(choice.value.as_ref()))))
-        .or(choices.first())
+        .or(sources.first())
         .map(|choice| PathBuf::from(choice.value.as_ref()))
 }
 
@@ -219,7 +234,7 @@ fn sign_in_blocked(state: &State, picked: Option<&PathBuf>) -> Option<Blocked> {
     if state.setup.python.as_ref().is_none_or(|python| !python.has_package) {
         return Some(Blocked::NeedPython);
     }
-    if terminal_choices(state, picked).is_empty() {
+    if sources(state, picked).is_empty() {
         return Some(Blocked::NeedTerminal);
     }
     None
@@ -336,10 +351,15 @@ fn remember_row(form: Form) -> impl IntoElement {
         .child(text(t!("mt5_connect.remember_hint")).text_xs().text_color(move || theme().muted_foreground))
 }
 
-/// The installed terminal to copy, chosen among those found or picked with the file dialog.
+/// The installed terminal to copy, chosen among those found or picked with the file dialog, or an
+/// account kept, whose login and server it fills in.
 fn terminal_row(mt5: Mt5, form: Form) -> impl IntoElement {
     let owner = root_owner();
-    let choices = computed(move || mt5.state.with(|state| terminal_choices(state, form.picked.get().as_ref())));
+    let files = crate::mt5::folder();
+    let choices = computed(move || {
+        let picked = form.picked.get();
+        mt5.state.with(|state| terminal_choices(state, picked.as_ref(), files.as_deref()))
+    });
     let pick = move || {
         owner.run(move || {
             spawn(async move {
@@ -373,11 +393,12 @@ fn terminal_row(mt5: Mt5, form: Form) -> impl IntoElement {
                             .text_color(tokens::warning)
                             .into_element();
                     }
-                    select_value(
+                    select_value_removable(
                         t!("mt5_connect.terminal"),
                         move || choices.get(),
                         move || SharedString::from(form.terminal.get()),
                         move |next| choose_terminal(owner, mt5, form, &next),
+                        move |copy| remove_saved(owner, mt5, &copy),
                     )
                     .into_element()
                 })
@@ -391,9 +412,9 @@ fn terminal_row(mt5: Mt5, form: Form) -> impl IntoElement {
 /// are read on a blocking thread, under `owner` (the card's root, which a rebuilt select does not
 /// cancel); what arrives after another terminal was chosen is dropped.
 ///
-/// A copy the app made for an account only names that account: its login and server are filled in,
-/// and the terminal goes back at once to the first one that is no such copy, the MetaTrader the new account is
-/// copied from.
+/// A copy the app made for an account only names that account: its login and server are filled in
+/// (as the settings keep them, for an account kept), and the terminal goes back at once to the first
+/// one that is no such copy, the MetaTrader the new account is copied from.
 fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
     let chosen = terminal.to_owned();
     // At once, so that a sign-in pressed before the account is read never copies the copy.
@@ -401,6 +422,10 @@ fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
         crate::mt5::is_own_copy(Path::new(terminal)).then(|| mt5.state.with_untracked(source_terminal)).flatten();
     form.terminal.set(source.unwrap_or_else(|| chosen.clone()));
     form.reading.set(chosen.clone());
+    if let Some(account) = kept_account(mt5, &chosen) {
+        fill_from_terminal(form, (account.login, account.server));
+        return;
+    }
     owner.run(move || {
         spawn(async move {
             let path = PathBuf::from(&chosen);
@@ -410,6 +435,30 @@ fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
             }
         });
     });
+}
+
+/// Asks, from the press, whether to remove the account kept whose copy is `copy` (the ✕ of its row
+/// in the select); on yes it is forgotten as "Đăng xuất" does: disconnected, out of the settings and
+/// the list, its password out of the credential store when one was kept.
+fn remove_saved(owner: Owner, mt5: Mt5, copy: &str) {
+    let Some(account) = kept_account(mt5, copy) else { return };
+    confirm_then(
+        owner,
+        t!("mt5_connect.remove_saved.title"),
+        t!("mt5_connect.remove_saved.body", account = account),
+        t!("mt5_connect.remove_saved.confirm"),
+        move || mt5.forget(&account),
+    );
+}
+
+/// The account kept whose copy the select names `copy`, as the settings keep it.
+fn kept_account(mt5: Mt5, copy: &str) -> Option<AccountRef> {
+    let files = crate::mt5::folder()?;
+    mt5.state.with_untracked(|state| {
+        crate::mt5::kept_copies(state, &files)
+            .into_iter()
+            .find_map(|(account, path)| (path.display().to_string() == copy).then_some(account))
+    })
 }
 
 /// The first terminal found that is no copy the app made for an account, as the select names it.
