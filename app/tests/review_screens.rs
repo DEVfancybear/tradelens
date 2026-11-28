@@ -5,7 +5,7 @@ mod common;
 
 use std::{
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use chrono::Local;
@@ -607,8 +607,19 @@ fn a_notion_export_can_go_to_an_mt5_account() {
     app.on_pick_paths(vec![file]).expect("answers the dialog");
     app.press("label:Kéo thả file ZIP hoặc CSV của Notion vào đây").expect("the drop zone opens the dialog");
     app.wait_for("Nhập vào tài khoản").expect("the account choice shows");
-    app.press("label:Nhập vào tài khoản").expect("the choice opens");
-    app.press(&format!("text:{}", account.title())).expect("the MT5 account is chosen");
+    // The choice lists the accounts the page has read; opened before that read lands (a loaded
+    // machine), it holds only the Notion journal. Close it and open it again until the account shows.
+    let option = format!("text:{}", account.title());
+    let started = Instant::now();
+    loop {
+        app.press("label:Nhập vào tài khoản").expect("the choice opens");
+        if app.wait_for_within(&option, Duration::from_secs(1)).is_ok() {
+            break;
+        }
+        assert!(started.elapsed() < WAIT, "the MT5 account never shows in the choice");
+        app.press_key("escape").expect("Escape closes the choice");
+    }
+    app.press(&option).expect("the MT5 account is chosen");
     app.press(&format!("role:button[Nhập {rows} lệnh]")).expect("the import button");
     app.wait_for(&format!("Đã nhập {rows} lệnh mới · 0 cập nhật · 0 không đổi")).expect("the summary shows");
     let after = fixture.db();
