@@ -160,6 +160,29 @@ fn a_rule_that_is_broken_is_listed_with_its_day() {
 }
 
 #[test]
+fn the_day_and_the_violations_name_the_account_they_measure() {
+    let fixture = Fixture::new();
+    let mut db = fixture.db();
+    // An account with no trades listed first, as the Notion journal is, with limits of its own.
+    let journal = AccountInfo { login: "7".into(), server: "Demo".into(), ..AccountInfo::default() };
+    let journal_id = db.upsert_account(&journal).expect("the journal account is stored");
+    let limits = tradelens_core::Rules { max_daily_loss: Some(300.0), ..Default::default() };
+    db.save_rules(journal_id, &limits).expect("its rules are stored");
+    let trading = seed_today(&mut db, -400.0);
+    db.save_rules(trading, &limits).expect("rules are stored");
+    let mut app = fixture.start();
+    open_accounts(&mut app);
+    // Each title shows on its card, in the picker and on the details; the one measured, twice more.
+    let shown = |app: &Headless, title: &str| app.screen().texts().iter().filter(|t| **t == title).count();
+    app.wait_for_within("Không có vi phạm nào trong 30 ngày qua.", WAIT).expect("the journal broke nothing");
+    assert_eq!(shown(&app, "7 · Demo"), shown(&app, "52012345 · Demo") + 4, "the journal's cards are named");
+
+    app.press("role:button[Tài khoản 52012345]").expect("the trading account's card is a button");
+    app.wait_for_within("Lỗ trong ngày 400.00 vượt giới hạn 300.00", WAIT).expect("its violation is listed");
+    assert_eq!(shown(&app, "52012345 · Demo"), shown(&app, "7 · Demo") + 4, "the trading account's cards are named");
+}
+
+#[test]
 fn editing_the_checklist_keeps_the_ids_of_the_items() {
     let fixture = Fixture::new();
     seed_today(&mut fixture.db(), 10.0);

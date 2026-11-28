@@ -775,6 +775,18 @@ fn checklist_card(
     )
 }
 
+/// The name of the account `id`, under the title of a card of the right column, when there are
+/// several accounts: the cards above and the rules' account picker choose it, and the day of the
+/// Notion journal (no trades, other limits) was read as the day of the MT5 account that broke its limit.
+fn whose_line(data: Reading<AccountsData>, id: i64) -> impl IntoElement {
+    let name = computed(move || {
+        data.value().filter(|d| d.accounts.len() > 1).and_then(|d| d.entry(id).map(|a| a.account.title()))
+    });
+    dynamic(move || {
+        name.get().map(|name| untracked(|| text(name).text_xs().text_color(move || theme().muted_foreground)))
+    })
+}
+
 /// Today against each rule that is on.
 fn today_card(data: Reading<AccountsData>, id: i64) -> impl IntoElement {
     let rules = computed(move || read(data, id, |a| a.rules.clone()));
@@ -790,6 +802,7 @@ fn today_card(data: Reading<AccountsData>, id: i64) -> impl IntoElement {
         t!("common.today"),
         view()
             .gap_4()
+            .child(whose_line(data, id))
             .child(when(
                 move || !any.get(),
                 || text(t!("accounts.today.none")).text_sm().text_color(move || theme().muted_foreground),
@@ -857,6 +870,7 @@ fn violations_card(data: Reading<AccountsData>, id: i64) -> impl IntoElement {
         t!("accounts.violations.title"),
         view()
             .gap_3()
+            .child(whose_line(data, id))
             .child(
                 view()
                     .flex_row()
