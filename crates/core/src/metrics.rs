@@ -695,6 +695,11 @@ pub fn breakdown<K: Ord + Clone>(
 
 /// The R results in buckets: `(label, count)`.
 pub fn r_distribution(samples: &[Sample<'_>]) -> Vec<(&'static str, usize)> {
+    r_buckets(samples).into_iter().map(|(label, keys)| (label, keys.len())).collect()
+}
+
+/// The trades with an R in the buckets of [`r_distribution`]: `(label, trades)`, in the order met.
+pub fn r_buckets(samples: &[Sample<'_>]) -> Vec<(&'static str, Vec<TradeKey>)> {
     const BUCKETS: [(&str, f64, f64); 7] = [
         ("< -2R", f64::NEG_INFINITY, -2.0),
         ("-2…-1R", -2.0, -1.0),
@@ -706,7 +711,14 @@ pub fn r_distribution(samples: &[Sample<'_>]) -> Vec<(&'static str, usize)> {
     ];
     BUCKETS
         .iter()
-        .map(|&(label, lo, hi)| (label, samples.iter().filter_map(|x| x.r).filter(|r| *r >= lo && *r < hi).count()))
+        .map(|&(label, lo, hi)| {
+            let keys = samples
+                .iter()
+                .filter(|x| x.r.is_some_and(|r| r >= lo && r < hi))
+                .map(|x| x.trade.key.clone())
+                .collect();
+            (label, keys)
+        })
         .collect()
 }
 

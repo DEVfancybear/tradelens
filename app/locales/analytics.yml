@@ -154,3 +154,12 @@ analytics.r.none:
 analytics.r.facts:
   vi: "Expectancy %{avg} trên %{measured} có SL · %{beyond} lỗ quá −2R"
   en: "Expectancy %{avg} over %{measured} with a stop loss · %{beyond} lost more than −2R"
+analytics.heat.focus:
+  vi: "Vào lệnh %{day} %{hour}:00"
+  en: "Opened %{day} %{hour}:00"
+analytics.weekday.focus:
+  vi: "Vào lệnh %{day}"
+  en: "Opened on %{day}"
+analytics.r.focus:
+  vi: "Kết quả %{bucket}"
+  en: "Result %{bucket}"

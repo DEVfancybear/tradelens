@@ -301,17 +301,20 @@ fn heat_grid_of(cells: &[HeatCell], currency: &str, unit: Unit) -> HeatGrid {
             (first..=last)
                 .map(|hour| {
                     let cell = cells.iter().find(|c| usize::try_from(c.weekday) == Ok(weekday) && c.hour == hour)?;
+                    let day = format::weekday_short(WEEKDAYS_OF_WEEK[weekday]);
                     Some(HeatValue {
+                        keys: cell.keys.clone(),
+                        title: t!("analytics.heat.focus", day = day, hour = format!("{hour:02}")),
                         value: cell.result(unit),
                         description: t!(
                             "analytics.heat.cell",
-                            day = format::weekday_short(WEEKDAYS_OF_WEEK[weekday]),
+                            day = day,
                             hour = format!("{hour:02}"),
                             result = match unit {
                                 Unit::Money => format::money(cell.net, Sign::Always, currency),
                                 Unit::R => format::r_text(Some(cell.r)),
                             },
-                            trades = format::trade_count(cell.trades)
+                            trades = format::trade_count(cell.keys.len())
                         ),
                     })
                 })
@@ -366,7 +369,11 @@ fn heat_card(cx: Cx) -> impl IntoElement {
                     )
                     .into_element()
                 } else {
-                    heatmap(move || cx.a.with(|a| heat_grid_of(&a.heat, &cx.currency(), a.unit()))).into_element()
+                    heatmap(
+                        move || cx.a.with(|a| heat_grid_of(&a.heat, &cx.currency(), a.unit())),
+                        |cell: &HeatValue| open_trades(focus_on(cell.title.clone(), &cell.keys)),
+                    )
+                    .into_element()
                 }
             }))
             // The legend explains cells: with none drawn (an empty state in their place) it has
@@ -420,6 +427,16 @@ fn weekday_card(cx: Cx) -> impl IntoElement {
             },
             t!("analytics.weekday.label"),
             150.0,
+            move |at| {
+                let filter = cx.a.with(|a| {
+                    a.by_weekday.get(at).map(|(day, g)| {
+                        focus_on(t!("analytics.weekday.focus", day = format::weekday_short(*day)), &g.keys)
+                    })
+                });
+                if let Some(filter) = filter {
+                    open_trades(filter);
+                }
+            },
         )),
     )
 }
@@ -568,12 +585,22 @@ fn r_card(cx: Cx) -> impl IntoElement {
                         a.r_buckets
                             .iter()
                             .enumerate()
-                            .map(|(at, (label, count))| ((*label).to_owned(), *count, at < 3))
+                            .map(|(at, (label, keys))| ((*label).to_owned(), keys.len(), at < 3))
                             .collect()
                     })
                 },
                 t!("analytics.r.label"),
                 140.0,
+                move |at| {
+                    let filter = cx.a.with(|a| {
+                        a.r_buckets
+                            .get(at)
+                            .map(|(label, keys)| focus_on(t!("analytics.r.focus", bucket = *label), keys))
+                    });
+                    if let Some(filter) = filter {
+                        open_trades(filter);
+                    }
+                },
             ))
             .child(text(facts).text_xs().text_color(move || theme().muted_foreground)),
     )
@@ -584,7 +611,17 @@ mod tests {
     use super::*;
 
     fn cell(weekday: u32, hour: u32, net: f64) -> HeatCell {
-        HeatCell { weekday, hour, net, r: 0.0, trades: 1 }
+        let key = TradeKey { account_id: 1, position_id: i64::from(weekday * 100 + hour), segment: 0 };
+        HeatCell { weekday, hour, net, r: 0.0, keys: vec![key] }
+    }
+
+    #[test]
+    fn a_heat_cell_carries_its_trades_and_names_them() {
+        let grid =
+            crate::i18n::with_text(crate::i18n::Lang::Vi, || heat_grid_of(&[cell(4, 9, -50.0)], "USD", Unit::Money));
+        let friday_nine = grid.cells[4][2].as_ref().expect("Friday 09:00 has its cell");
+        assert_eq!(friday_nine.keys, cell(4, 9, -50.0).keys);
+        assert_eq!(friday_nine.title, "Vào lệnh T6 09:00");
     }
 
     #[test]
