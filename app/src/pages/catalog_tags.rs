@@ -16,30 +16,39 @@ use crate::{
 };
 
 /// The chips of `kind`'s options (`items`: the whole catalog, archived options included), on while
-/// `selected` holds their key; `on_toggle` hears a pick, and also the option just added (on). `group`
-/// names the list ("Tag", "Lỗi", "Khung thời gian") and `placeholder` fills the add field.
+/// `selected` holds their key; `on_toggle` hears a pick as `(key, label, on)`, and also the option
+/// just added (on), whose label the list read may not hold yet. `group` names the list ("Tag",
+/// "Lỗi", "Khung thời gian") and `placeholder` fills the add field.
 pub(super) fn catalog_tags(
     kind: CatalogKind,
     group: impl Into<SharedString>,
     placeholder: impl Into<SharedString>,
     items: impl Fn() -> Vec<CatalogItem> + 'static,
     selected: impl Fn() -> Vec<String> + Copy + 'static,
-    on_toggle: impl Fn(&str, bool) + Copy + 'static,
+    on_toggle: impl Fn(&str, &str, bool) + Copy + 'static,
 ) -> impl IntoElement {
     let write = writer();
     let error = signal(None::<String>);
     let group: SharedString = group.into();
     let named = group.to_lowercase();
+    let items = computed(items);
+    let picked = move |key: &str, on: bool| {
+        let label = items.with_untracked(|all| {
+            all.iter().find(|i| i.key == key).map_or_else(|| key.to_owned(), |i| i.label.clone())
+        });
+        on_toggle(key, &label, on);
+    };
     let add = move |typed: String| {
         let label = label_of(kind, &typed);
         if label.is_empty() {
             return;
         }
         error.set(None);
+        let added = label.clone();
         write.run(
             move |db| db.add_catalog_label(kind, &label),
             move |result| match result {
-                Ok(key) if !selected().contains(&key) => on_toggle(&key, true),
+                Ok(key) if !selected().contains(&key) => on_toggle(&key, &added, true),
                 Ok(_) => {}
                 Err(message) => error.set(Some(message)),
             },
@@ -69,7 +78,7 @@ pub(super) fn catalog_tags(
     };
     view()
         .gap_2()
-        .child(removable_tags(group, move || chips(&items(), &selected()), selected, on_toggle, remove))
+        .child(removable_tags(group, move || items.with(|all| chips(all, &selected())), selected, picked, remove))
         .child(add_field(t!("catalog_tags.add", name = named), placeholder, add))
         .child(dynamic(move || error.get().map(error_line)))
 }

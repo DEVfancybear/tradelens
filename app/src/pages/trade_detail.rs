@@ -838,7 +838,7 @@ fn builtin_editor(ctx: &Context, field: BuiltinField) -> Option<AnyElement> {
                 t!("trade_detail.field.tag_placeholder"),
                 move || ctx.store.snapshot().catalogs.tags.clone(),
                 move || tags.get(),
-                move |key, on| tags.update(|t| *t = if on { added(t, key) } else { removed(t, key) }),
+                move |key, _, on| tags.update(|t| *t = if on { added(t, key) } else { removed(t, key) }),
             )
             .into_element()
         }
@@ -850,7 +850,7 @@ fn builtin_editor(ctx: &Context, field: BuiltinField) -> Option<AnyElement> {
                 t!("trade_detail.field.mistake_placeholder"),
                 move || ctx.store.snapshot().catalogs.mistakes.clone(),
                 move || mistakes.get(),
-                move |key, on| mistakes.update(|m| *m = if on { added(m, key) } else { removed(m, key) }),
+                move |key, _, on| mistakes.update(|m| *m = if on { added(m, key) } else { removed(m, key) }),
             )
             .into_element()
         }
