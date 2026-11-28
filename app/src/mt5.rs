@@ -1561,17 +1561,13 @@ mod tests {
         };
         let offered: Vec<(String, PathBuf)> =
             kept_copies(&state, files).into_iter().map(|(account, copy)| (account.to_string(), copy)).collect();
+        // Joined segment by segment, as the copies are: a `\` in one segment is no separator off Windows.
+        let copy = |name: &str| files.join("terminals").join(name).join("terminal64.exe");
         assert_eq!(
             offered,
             vec![
-                (
-                    "434572089@Exness-MT5Trial7".to_owned(),
-                    files.join(r"terminals\434572089@Exness-MT5Trial7\terminal64.exe")
-                ),
-                (
-                    "434572098@Exness-MT5Trial7".to_owned(),
-                    files.join(r"terminals\434572098@Exness-MT5Trial7\terminal64.exe")
-                ),
+                ("434572089@Exness-MT5Trial7".to_owned(), copy("434572089@Exness-MT5Trial7")),
+                ("434572098@Exness-MT5Trial7".to_owned(), copy("434572098@Exness-MT5Trial7")),
             ]
         );
         assert!(offered.iter().all(|(_, copy)| is_copy_in(copy, files)), "each one is a copy, never a source");
