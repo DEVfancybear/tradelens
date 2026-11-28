@@ -48,7 +48,14 @@ pub(super) fn catalog_tags(
         write.run(
             move |db| db.add_catalog_label(kind, &label),
             move |result| match result {
-                Ok(key) if !selected().contains(&key) => on_toggle(&key, &added, true),
+                Ok(key) if !selected().contains(&key) => {
+                    // An option already there under another case keeps its own label; a new one is
+                    // not in the list read yet, so it goes by what was typed.
+                    let label = items
+                        .with_untracked(|all| all.iter().find(|i| i.key == key).map(|i| i.label.clone()))
+                        .unwrap_or(added);
+                    on_toggle(&key, &label, true);
+                }
                 Ok(_) => {}
                 Err(message) => error.set(Some(message)),
             },

@@ -110,17 +110,20 @@ pub(crate) fn stat_tile(
 
 /// [`stat_tile`] that opens the trades behind its figure when pressed: a hand cursor and a fill on
 /// hover say so. `name` is what screen readers call it; the label may follow the data (a figure in
-/// money for one set of trades and in R for another).
+/// money for one set of trades and in R for another). While `pressable` says no (nothing stands
+/// behind the figure), it reads as a plain tile: no hand, no fill, no press.
 pub(crate) fn stat_tile_button(
     name: impl Into<SharedString>,
     label: impl IntoReactive<SharedString>,
     value: impl Fn() -> (String, Tone) + Clone + 'static,
     note: impl Fn() -> String + 'static,
+    pressable: impl Fn() -> bool + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     nsh_base::button()
         .cursor_pointer()
         .on_press(on_press)
+        .disabled(move || !pressable())
         .accessibility_label(name.into())
         .flex_1()
         .min_w(px(136.0))
@@ -131,6 +134,7 @@ pub(crate) fn stat_tile_button(
         .bg(move || theme().card)
         .hover(|s| s.bg(move || theme().accent))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+        .disabled_style(|s| s.cursor(nsh_core::Cursor::Default).bg(move || theme().card))
         .child(tile_lines(label, value, note))
 }
 

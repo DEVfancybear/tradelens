@@ -188,6 +188,9 @@ pub(crate) struct Snapshot {
     /// How many of the range's closed trades have money and how many only R: the money figures of
     /// `stats` and `curve` cover the first, and the screens show R when there is no money.
     pub(crate) basis: Basis,
+    /// The trades of the range's deepest fall, in closing order: of the balance, or of the running
+    /// R when no trade of the range has money (as the max drawdown of `stats` is shown).
+    pub(crate) drawdown: Vec<TradeKey>,
     /// The server time the range starts at (`None`: no limit), for what lists the range's trades.
     pub(crate) range_from: Option<i64>,
     /// The balance the chosen accounts had before their first trade and cash movement.
@@ -287,7 +290,7 @@ pub(crate) fn load(db: &Db, query: &Query) -> Result<Snapshot, DbError> {
     let zone = summary_zone(&in_view, display, query.local_offset_min);
     let now_server = zone::stored_now(zone.server_offset_min, query.local_offset_min, query.now_utc_ms);
     let cutoff = query.range.cutoff(now_server);
-    let (stats, curve, basis) = summarise(&rows, &cash, start_total, cutoff, zone.clock());
+    let RangeFigures { stats, curve, basis, drawdown } = summarise(&rows, &cash, start_total, cutoff, zone.clock());
 
     let currencies: BTreeSet<&str> = in_view.iter().map(|a| a.currency.as_str()).collect();
     let currency = match currencies.len() {
@@ -307,6 +310,7 @@ pub(crate) fn load(db: &Db, query: &Query) -> Result<Snapshot, DbError> {
         stats,
         curve,
         basis,
+        drawdown,
         range_from: cutoff,
         start_balance: start_total,
         cash,
@@ -397,15 +401,23 @@ fn summary_zone(accounts: &[&Account], display: time::TimeDisplay, local_offset_
     Zone { display, server_offset_min: accounts.iter().find_map(|a| a.server_offset_min), local_offset_min }
 }
 
+/// What [`summarise`] counts of the range's closed trades.
+struct RangeFigures {
+    stats: Stats,
+    curve: Vec<EquityPoint>,
+    basis: Basis,
+    drawdown: Vec<TradeKey>,
+}
+
 /// The statistics and the curve of the closed trades from `cutoff` on, the balance carried
-/// over from everything before it.
+/// over from everything before it, and the trades of the deepest fall that `stats` measures.
 fn summarise(
     rows: &[TradeRow],
     cash: &[(i64, f64)],
     start_total: f64,
     cutoff: Option<i64>,
     clock: Clock,
-) -> (Stats, Vec<EquityPoint>, Basis) {
+) -> RangeFigures {
     let all = closed_samples(rows);
     let closed_at = |x: &Sample<'_>| x.trade.close_time.unwrap_or(x.trade.open_time);
     let (samples, flows): (Vec<Sample<'_>>, Vec<(i64, f64)>) = match cutoff {
@@ -423,11 +435,18 @@ fn summarise(
         }
         None => start_total,
     };
-    (
-        metrics::stats(&samples, start, &flows, clock),
-        metrics::equity_curve(&samples, start, &flows),
-        Basis::of(&samples),
-    )
+    let basis = Basis::of(&samples);
+    // The fall of what the screens show: the balance, or the running R when nothing has money.
+    let drawdown = match basis.unit() {
+        Unit::Money => metrics::drawdown_trades(&samples, start, &flows),
+        Unit::R => metrics::drawdown_trades_r(&samples),
+    };
+    RangeFigures {
+        stats: metrics::stats(&samples, start, &flows, clock),
+        curve: metrics::equity_curve(&samples, start, &flows),
+        basis,
+        drawdown,
+    }
 }
 
 #[cfg(test)]
@@ -588,6 +607,48 @@ mod tests {
         assert_eq!(snapshot.stats.trades, 1, "only the trade of the 20th is within 7 days");
         assert!((snapshot.stats.start_balance - 1150.0).abs() < 1e-9, "start {}", snapshot.stats.start_balance);
         assert_eq!(snapshot.rows.len(), 2, "the list keeps every trade");
+    }
+
+    #[test]
+    fn the_drawdown_trades_are_the_fall_the_range_measures() {
+        use DealEntry::{In, Out};
+        use DealKind::{Balance, Buy, Sell};
+        let mut db = Db::in_memory().expect("a memory database opens");
+        let batch = DealBatch {
+            account: AccountInfo {
+                login: "1".into(),
+                server: "S".into(),
+                currency: "USD".into(),
+                balance: Some(810.0),
+                ..AccountInfo::default()
+            },
+            deals: vec![
+                deal(1, 0, "2026.11.01 00:00:00", Balance, DealEntry::None, 1000.0),
+                // Before the 7 days: a loss the range must not count.
+                deal(2, 10, "2026.11.10 09:00:00", Buy, In, 0.0),
+                deal(3, 10, "2026.11.10 10:00:00", Sell, Out, -20.0),
+                deal(4, 12, "2026.11.15 09:00:00", Buy, In, 0.0),
+                deal(5, 12, "2026.11.15 10:00:00", Sell, Out, -30.0),
+                // A withdrawal inside the fall moves the peak with the balance.
+                deal(6, 0, "2026.11.16 00:00:00", Balance, DealEntry::None, -100.0),
+                deal(7, 13, "2026.11.17 09:00:00", Buy, In, 0.0),
+                deal(8, 13, "2026.11.17 10:00:00", Sell, Out, 10.0),
+                deal(9, 11, "2026.11.20 09:00:00", Sell, In, 0.0),
+                deal(10, 11, "2026.11.20 10:00:00", Buy, Out, -50.0),
+                // Still open: no part of any figure.
+                deal(11, 14, "2026.11.21 09:00:00", Buy, In, 0.0),
+            ],
+            positions: Vec::new(),
+        };
+        db.upsert_batch(&batch, "test").expect("the batch is stored");
+
+        let snapshot = load(&db, &query(Range::Days7)).expect("loads");
+        let fell: Vec<i64> = snapshot.drawdown.iter().map(|key| key.position_id).collect();
+        assert_eq!(fell, [12, 13, 11], "from the carried-over start, in closing order");
+        assert!((snapshot.stats.max_drawdown - 70.0).abs() < 1e-9, "the figure: {}", snapshot.stats.max_drawdown);
+        let all = load(&db, &query(Range::All)).expect("loads");
+        let fell: Vec<i64> = all.drawdown.iter().map(|key| key.position_id).collect();
+        assert_eq!(fell, [10, 12, 13, 11], "the whole history falls from the deposit");
     }
 
     #[test]

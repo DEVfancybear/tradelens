@@ -389,7 +389,10 @@ fn catalog_pick(
 /// and Enter adds and picks it, the ✕ after one removes it from the list. The plan keeps the
 /// timeframe as the trader reads it (`M15`), not the option's key.
 fn timeframe_pick(choices: Reading<Choices>, timeframe: Signal<Option<String>>) -> impl IntoElement {
-    let items = move || choices.value().map_or_default(|c| c.timeframes.clone());
+    let items = move || {
+        let listed = choices.value().map_or_default(|c| c.timeframes.clone());
+        with_plan_timeframe(listed, timeframe.get().as_deref())
+    };
     let label: SharedString = t!("entry_plan.timeframe").into();
     half(
         label.clone(),
@@ -402,6 +405,26 @@ fn timeframe_pick(choices: Reading<Choices>, timeframe: Signal<Option<String>>) 
             move |_, label, on| timeframe.set(on.then(|| label.to_owned())),
         ),
     )
+}
+
+/// The trader's timeframes, and the plan's own as a kept option when no option has its name (a
+/// plan written with a timeframe the list does not hold): shown on, and turned off to clear it.
+fn with_plan_timeframe(mut items: Vec<CatalogItem>, timeframe: Option<&str>) -> Vec<CatalogItem> {
+    if let Some(timeframe) = timeframe
+        && !items.iter().any(|i| i.label.eq_ignore_ascii_case(timeframe))
+    {
+        items.push(CatalogItem {
+            id: 0,
+            kind: CatalogKind::Timeframe,
+            // Never the key of a listed option, which would turn that option on too.
+            key: format!("plan:{timeframe}"),
+            label: timeframe.to_owned(),
+            color: None,
+            position: i32::MAX,
+            archived: true,
+        });
+    }
+    items
 }
 
 /// The keys of the options whose label is the plan's timeframe (`m15` picks `M15`).
@@ -673,6 +696,12 @@ mod tests {
         assert_eq!(picked_keys(&items, Some("m30")), ["custom_1"]);
         assert_eq!(picked_keys(&items, Some("H4")), Vec::<String>::new(), "not in the list: nothing is on");
         assert_eq!(picked_keys(&items, None), Vec::<String>::new());
+
+        let kept = with_plan_timeframe(items.to_vec(), Some("15m"));
+        assert_eq!(picked_keys(&kept, Some("15m")), ["plan:15m"], "a timeframe the list lacks still shows on");
+        assert!(kept.last().is_some_and(|i| i.archived && i.label == "15m"), "kept, so it has no ✕");
+        assert_eq!(with_plan_timeframe(items.to_vec(), Some("m15")), items, "a listed one adds nothing");
+        assert_eq!(with_plan_timeframe(items.to_vec(), None), items);
     }
 
     /// The plan of position 77 of `account`, a buy of 0.5 XAUUSD the journal has not stored yet.

@@ -36,6 +36,8 @@ pub(crate) struct BarItem {
     pub(crate) value: f64,
     /// The bar's colour.
     pub(crate) tone: Tone,
+    /// Whether the column opens something when pressed: not an empty bucket of a histogram.
+    pub(crate) pressable: bool,
 }
 
 impl BarItem {
@@ -53,7 +55,7 @@ impl BarItem {
         } else {
             Tone::Neutral
         };
-        Self { label: label.into(), caption: caption.into(), shown: shown.into(), value, tone }
+        Self { label: label.into(), caption: caption.into(), shown: shown.into(), value, tone, pressable: true }
     }
 }
 
@@ -166,9 +168,13 @@ pub(crate) fn bar_chart(
                     )
             }));
             let chart = view().gap_2().child(values).child(bars_plot(&items, height, label.clone())).child(names);
-            // One press target over each column, laid out as the values and names are.
+            // One press target over each column, laid out as the values and names are; a column
+            // with nothing to open keeps its place empty.
             let targets =
                 view().absolute().inset(px(0.0)).flex_row().children(items.iter().enumerate().map(|(at, item)| {
+                    if !item.pressable {
+                        return view().flex_1().min_w(px(0.0)).into_element();
+                    }
                     let on_pick = Rc::clone(&on_pick);
                     button()
                         .cursor_pointer()
@@ -179,6 +185,7 @@ pub(crate) fn bar_chart(
                         .rounded(move || theme().radius)
                         .hover(|s| s.bg(move || theme().accent.opacity(HOVER_VEIL)))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+                        .into_element()
                 }));
             view().child(chart).child(targets).into_element()
         })
@@ -191,7 +198,7 @@ const HOVER_VEIL: f32 = 0.35;
 
 /// A histogram: bars of counts per bucket, the buckets below zero red and the others green.
 /// `buckets` is `(name, count, below_zero)` in order; `on_pick` gets the index of the bucket
-/// pressed.
+/// pressed, and an empty bucket is not pressable.
 pub(crate) fn histogram(
     buckets: impl Fn() -> Vec<(String, usize, bool)> + 'static,
     label: impl Into<SharedString>,
@@ -210,6 +217,7 @@ pub(crate) fn histogram(
                         shown: count.to_string(),
                         value,
                         tone: if below_zero { Tone::Loss } else { Tone::Profit },
+                        pressable: count > 0,
                     }
                 })
                 .collect()
