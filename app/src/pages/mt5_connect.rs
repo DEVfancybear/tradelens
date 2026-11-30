@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local};
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use tradelens_mt5::{AccountRef, install};
+use tradelens_mt5::{AccountRef, Password, install};
 
 use super::position;
 use crate::{
@@ -54,8 +54,16 @@ struct Form {
 struct Filled {
     login: String,
     server: String,
-    /// The password kept for the account chosen (masked in its field), empty for a terminal.
-    password: String,
+    /// The password kept for the account chosen (masked in its field), `None` for a terminal and
+    /// once "Đăng nhập" was pressed. A [`Password`], so that `Debug` never shows it.
+    password: Option<Password>,
+}
+
+impl Filled {
+    /// The password filled in, empty when none was.
+    fn password_text(&self) -> &str {
+        self.password.as_ref().map_or("", Password::expose)
+    }
 }
 
 pub(super) fn mt5_card() -> impl IntoElement {
@@ -273,6 +281,8 @@ fn sign_in_form(mt5: Mt5, form: Form) -> impl IntoElement {
         let choice = if form.remember.get_untracked() { PasswordChoice::Remember } else { PasswordChoice::ThisRunOnly };
         mt5.sign_in(account, terminal, &form.password.get_untracked(), choice);
         form.password.set(String::new());
+        // The kept password is in the link's hands now: the form holds no copy of it.
+        form.filled.update(|filled| filled.password = None);
     };
     view()
         .gap_3()
@@ -448,7 +458,7 @@ fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
     form.terminal.set(source.unwrap_or_else(|| chosen.clone()));
     form.reading.set(chosen.clone());
     if let Some(account) = kept_account(mt5, &chosen) {
-        let filled = Filled { login: account.login.clone(), server: account.server.clone(), password: String::new() };
+        let filled = Filled { login: account.login.clone(), server: account.server.clone(), password: None };
         fill_from_terminal(form, filled.clone());
         mt5.kept_password(&account, move |kept| {
             // Only into a form that still shows the account chosen last.
@@ -467,7 +477,7 @@ fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
             let Ok(last) = blocking(move || install::last_login(&path)).await else { return };
             if form.reading.get_untracked() == chosen {
                 let (login, server) = last.unwrap_or_default();
-                fill_from_terminal(form, Filled { login, server, password: String::new() });
+                fill_from_terminal(form, Filled { login, server, password: None });
             }
         });
     });
@@ -476,9 +486,8 @@ fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
 /// Puts the password kept for the account chosen into its (masked) field, unless the trader typed
 /// another, and ticks "Lưu mật khẩu" as it is kept: "Đăng nhập" then signs in without retyping it.
 fn fill_password(form: Form, kept: &KeptPassword) {
-    let password = kept.password.expose().to_owned();
-    fill_from_terminal(form, Filled { password: password.clone(), ..form.filled.get_untracked() });
-    if form.password.get_untracked() == password {
+    fill_from_terminal(form, Filled { password: Some(kept.password.clone()), ..form.filled.get_untracked() });
+    if form.password.get_untracked() == kept.password.expose() {
         form.remember.set(kept.choice == PasswordChoice::Remember);
     }
 }
@@ -527,8 +536,8 @@ fn fill_from_terminal(form: Form, next: Filled) {
     if may_fill(&form.server.get_untracked(), &before.server) {
         form.server.set(next.server.clone());
     }
-    if may_fill(&form.password.get_untracked(), &before.password) {
-        form.password.set(next.password.clone());
+    if may_fill(&form.password.get_untracked(), before.password_text()) {
+        form.password.set(next.password_text().to_owned());
     }
     form.filled.set(next);
 }
