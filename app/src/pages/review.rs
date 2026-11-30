@@ -41,6 +41,10 @@ use crate::{
 
 const PERIODS: [Period; 2] = [Period::Week, Period::Month];
 
+/// The narrowest the period's date trigger gets, in points: room for the longest week title
+/// (`Tuần 52 · 29/12–04/01`, `Week 52 · …`) with its calendar glyph, so a month takes as much room.
+const PERIOD_TRIGGER_WIDTH: f32 = 184.0;
+
 /// A period to show: the search sets it; the page applies it and clears it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Jump(Option<(Period, NaiveDate)>);
@@ -162,7 +166,10 @@ fn period_nav(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEle
                 || chrono::Local::now().date_naive(),
                 move |day| anchor.set(day),
             ),
-            date_trigger(move || period.get().title(period.get().bounds(anchor.get()).0)),
+            // As wide for a month as for a week: the controls before it in the header stay where they
+            // are, so pressing Tuần then Tháng quickly hits the same buttons and nothing jumps.
+            date_trigger(move || period.get().title(period.get().bounds(anchor.get()).0))
+                .min_w(px(PERIOD_TRIGGER_WIDTH)),
         ))
         .child(icon_action(Icon::ChevronRight, t!("review.next"), Variant::Ghost, move || {
             anchor.set(after(period.get_untracked(), anchor.get_untracked()));

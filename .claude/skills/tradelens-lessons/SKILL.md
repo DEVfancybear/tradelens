@@ -103,6 +103,12 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Rule:** NSH's default `flex_shrink` is 0 (as React Native's), unlike CSS. An item meant to narrow below its content (a chip, a text that ends in an ellipsis) needs `.flex_shrink(1.0)` as well as `.min_w(px(0.0))`, on the frame and on the text inside. A first column of a `mini_table` that holds a press target gets a minimum width (`Column::width`), never `min_w(0)` with `flex_1`. Set it on that table only, and size the other columns to what they hold, so the table still fits beside the form at the design's width: a minimum for every table pushed Playbook's "Hạng setup" out of its card and the Lệnh bỏ lỡ form under the tables at 1440 px.
 - **Why:** the reason chip of Lệnh bỏ lỡ ("Chần chừ, chờ xác nhận quá lâu") ran over the "Nếu đã vào" column though `chip` had `min_w(0)`. At about 1400 px the first column of `mini_table` (flex 1, basis 0, min 0) shrank to nothing; the time button that opens a missed trade for editing ran under the Symbol cell, which took its presses ("không chọn lại để sửa được"). Where the window was narrower, the form opened under the tables, out of sight: picking a row now `reveal`s the form.
 - **Check:** `a_missed_trade_is_recorded_with_its_reason` presses the time of the row and waits for "Sửa lệnh bỏ lỡ"; a press on a covered target fails with "is covered: a press there reaches …".
+- **Also:** `reveal` a small element (the form's first field), not a container taller than the window: with `ScrollAlignment::Nearest` a tall form is scrolled to even when it already shows, and the page left the tiles behind on every row picked.
+
+### 1.16 A header control whose text changes keeps one width
+- **Rule:** a control in a page header whose text follows a choice (the period's date trigger: `Tuần 49 · 30–06/12` / `Tháng 11/2026`) gets a minimum width that fits its longest text (`PERIOD_TRIGGER_WIDTH` in `review.rs`; `date_trigger` returns a `View` so callers can size it).
+- **Why:** "Bấm nhanh Tuần/Tháng thì view bị nhảy". The header is right-aligned: the shorter month title moved the Tuần/Tháng switch about 20 px, so the next quick press landed beside it. Headless tests do not see it; only the real app did.
+- **Check:** on the real app, press Tuần, Tháng, Tuần quickly at the same point: each press switches.
 
 ## 2. Typing lost when data is read again
 

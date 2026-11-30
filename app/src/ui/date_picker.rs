@@ -202,7 +202,7 @@ fn month_of(number: i32, name: fn(u32) -> String) -> String {
 }
 
 /// The trigger of a date picker as a field: a calendar glyph and the text, which follows `shown`.
-pub fn date_trigger(shown: impl Fn() -> String + 'static) -> impl IntoElement {
+pub fn date_trigger(shown: impl Fn() -> String + 'static) -> View {
     view()
         .role(AccessibilityRole::Button)
         .focusable(true)

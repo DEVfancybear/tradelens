@@ -114,9 +114,10 @@ pub(crate) fn missed() -> impl IntoElement {
     let presses = signal(0_u32);
     // The tile last pressed: the table lists only the missed trades behind it.
     let narrowed = signal(None::<Narrowed>);
-    // The column of the form: in a narrow window it sits under the tables, out of sight.
-    let form_box = element_ref();
-    let reveal_form = move || form_box.reveal(RevealOptions::default().vertical(ScrollAlignment::Nearest));
+    // In a narrow window the form sits under the tables, out of sight: its first field is brought into
+    // sight. The field, not the whole form: the form is taller than the window, and revealing it
+    // scrolled the page away from the tiles even when the form already showed.
+    let reveal_form = move || symbol_field.reveal(RevealOptions::default().vertical(ScrollAlignment::Nearest));
     // The page's owner: the scroll a row's press starts outlives the row, which a re-read can rebuild
     // (lesson 1.2).
     let owner = Owner::current();
@@ -179,7 +180,7 @@ pub(crate) fn missed() -> impl IntoElement {
                             .child(latest_card(list, reasons, pick, narrowed))
                             .child(reasons_card(list, reasons)),
                     )
-                    .child(view().w(px(400.0)).element_ref(&form_box).child(dynamic(move || {
+                    .child(view().w(px(400.0)).child(dynamic(move || {
                         let draft = editing.get();
                         untracked(|| form(draft, editing, reasons, symbol_field, fresh, narrowed).into_element())
                     }))),
@@ -392,7 +393,8 @@ fn latest_card(
                                 text(m.symbol.clone()).text_sm().into_element(),
                                 chip(m.side.label(), if m.side == Side::Long { Tone::Profit } else { Tone::Loss })
                                     .into_element(),
-                                text(setup).text_sm().number_of_lines(1).into_element(),
+                                // Shrinks to an ellipsis in its column (NSH items do not shrink by default).
+                                text(setup).text_sm().number_of_lines(1).flex_shrink(1.0).min_w(px(0.0)).into_element(),
                                 reason.map_or_else(
                                     || text("—").text_sm().into_element(),
                                     |label| {
