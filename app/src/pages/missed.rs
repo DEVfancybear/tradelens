@@ -73,10 +73,14 @@ const BLOCKED_REASON: &str = "limit_reached";
 /// How many of the latest missed trades the table lists.
 const LISTED: usize = 25;
 
-/// The narrowest the column of the two tables gets, in points: the latest missed trades' seven columns
-/// (`mini_table`: a first column of at least 120 and six of 96, 12 apart, 8 in from each side) inside
-/// the card's 20 of padding. Narrower, the form goes under the tables.
-const TABLES_MIN_WIDTH: f32 = 830.0;
+/// Widths of the latest missed trades' columns, in points: the time (the narrowest it gets, room for
+/// `22/05 04:15` as a button), the symbol, the side, the setup, the reason, the R if entered, the pictures.
+const COLUMN_WIDTHS: [f32; 7] = [100.0, 80.0, 56.0, 96.0, 96.0, 80.0, 56.0];
+
+/// The narrowest the column of the two tables gets, in points: the latest missed trades' seven
+/// columns (`COLUMN_WIDTHS`, 12 apart, 8 in from each side) inside the card's 20 of padding. At 1440
+/// px the form still sits beside the tables, as in the design.
+const TABLES_MIN_WIDTH: f32 = 692.0;
 
 /// The `seen_at` format typed in the form.
 const SEEN_FORMAT: &str = "%d/%m/%Y %H:%M";
@@ -112,13 +116,19 @@ pub(crate) fn missed() -> impl IntoElement {
     let narrowed = signal(None::<Narrowed>);
     // The column of the form: in a narrow window it sits under the tables, out of sight.
     let form_box = element_ref();
+    let reveal_form = move || form_box.reveal(RevealOptions::default().vertical(ScrollAlignment::Nearest));
+    // The page's owner: the scroll a row's press starts outlives the row, which a re-read can rebuild
+    // (lesson 1.2).
+    let owner = Owner::current();
     // Opens a missed trade in the form and scrolls the form into sight once it is drawn: the trader
     // read a press on a row whose form opened below the window as doing nothing.
     let pick = move |trade: MissedTrade| {
         editing.set(Some(trade));
-        spawn(async move {
-            next_frame().await;
-            form_box.reveal(RevealOptions::default().vertical(ScrollAlignment::Nearest));
+        owner.run(|| {
+            spawn(async move {
+                next_frame().await;
+                reveal_form();
+            });
         });
     };
     let picked = global::<Picked>();
@@ -135,6 +145,8 @@ pub(crate) fn missed() -> impl IntoElement {
         t!("missed.summary"),
         action_icon(Icon::Plus, t!("missed.record"), Variant::Primary, move || {
             editing.set(None);
+            // A tile's filter would hide the trade about to be recorded.
+            narrowed.set(None);
             fresh.set(true);
             let press = presses.get_untracked().wrapping_add(1);
             presses.set(press);
@@ -142,6 +154,7 @@ pub(crate) fn missed() -> impl IntoElement {
             // can type at once; the form stays marked as new for a moment.
             spawn(async move {
                 next_frame().await;
+                reveal_form();
                 symbol_field.focus();
                 timer(FRESH_FOR).await;
                 if presses.get_untracked() == press {
@@ -168,7 +181,7 @@ pub(crate) fn missed() -> impl IntoElement {
                     )
                     .child(view().w(px(400.0)).element_ref(&form_box).child(dynamic(move || {
                         let draft = editing.get();
-                        untracked(|| form(draft, editing, reasons, symbol_field, fresh).into_element())
+                        untracked(|| form(draft, editing, reasons, symbol_field, fresh, narrowed).into_element())
                     }))),
             )
             .child(dynamic(move || list.error().map(error_line))),
@@ -285,6 +298,25 @@ fn top_reason(summary: &MissedSummary, catalog: &[CatalogItem]) -> (String, usiz
     summary.by_reason.first().map_or_else(|| ("—".to_owned(), 0), |(key, n, _)| (reason_label(catalog, key), *n))
 }
 
+/// The missed trades a tile opened: said, and dropped with its ✕.
+fn narrowed_chip(narrowed: Signal<Option<Narrowed>>) -> impl IntoElement {
+    dynamic(move || {
+        let title = narrowed.with(|n| n.as_ref().map(|n| n.title.clone()));
+        untracked(|| {
+            title.map(|title| {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(chip(t!("trades.focus.showing", title = title), Tone::Neutral))
+                    .child(icon_action(Icon::Close, t!("missed.behind.clear"), Variant::Ghost, move || {
+                        narrowed.set(None);
+                    }))
+            })
+        })
+    })
+}
+
 fn latest_card(
     list: Reading<Vec<MissedTrade>>,
     reasons: Reading<Vec<CatalogItem>>,
@@ -300,6 +332,13 @@ fn latest_card(
             None => all.into_iter().take(LISTED).collect::<Vec<_>>(),
         })
     };
+    // What the table shows, as a memo: the list, the catalog and the snapshot announce every re-read
+    // of the database, and building the table again for nothing lost presses on its rows (lesson 2).
+    let table = computed(move || {
+        let catalog = reasons.value().map_or_else(Vec::new, |c| c.to_vec());
+        let playbooks: Vec<(i64, String)> = store.snapshot().playbooks.iter().map(|p| (p.id, p.name.clone())).collect();
+        (shown(), catalog, playbooks)
+    });
     view()
         .p_5()
         .gap_4()
@@ -310,51 +349,40 @@ fn latest_card(
         .child(
             text(move || {
                 let total = list.value().map_or(0, |l| l.len());
-                t!("missed.latest", shown = total.min(LISTED), total = total)
+                if narrowed.with(Option::is_some) {
+                    // A tile's filter: how many of them the table lists.
+                    plural!(total, "missed.narrowed_count", n = table.with(|(rows, ..)| rows.len()), total = total)
+                } else {
+                    t!("missed.latest", shown = total.min(LISTED), total = total)
+                }
             })
             .text_sm()
             .font_weight(FontWeight::SEMIBOLD),
         )
+        .child(narrowed_chip(narrowed))
         .child(dynamic(move || {
-            // The trades a tile opened: said, and dropped with its ✕.
-            let title = narrowed.with(|n| n.as_ref().map(|n| n.title.clone()));
-            untracked(|| {
-                title.map(|title| {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(chip(t!("trades.focus.showing", title = title), Tone::Neutral))
-                        .child(icon_action(Icon::Close, t!("missed.behind.clear"), Variant::Ghost, move || {
-                            narrowed.set(None);
-                        }))
-                })
-            })
-        }))
-        .child(dynamic(move || {
-            let all = shown();
-            let catalog = reasons.value().map_or_else(Vec::new, |c| c.to_vec());
-            let snapshot = store.snapshot();
+            let (all, catalog, playbooks) = table.get();
             untracked(|| {
                 if all.is_empty() {
                     return empty_state(t!("missed.empty"), t!("missed.empty_hint")).into_element();
                 }
+                let [time, symbol, side, setup, reason, if_entered, images] = COLUMN_WIDTHS;
                 mini_table(
                     vec![
-                        Column::start(t!("missed.column.time")),
-                        Column::start("Symbol"),
-                        Column::start(t!("missed.column.side")),
-                        Column::start("Setup"),
-                        Column::start(t!("missed.column.reason")),
-                        Column::end(t!("missed.column.if_entered")),
-                        Column::end(t!("missed.column.images")),
+                        Column::start(t!("missed.column.time")).width(time),
+                        Column::start("Symbol").width(symbol),
+                        Column::start(t!("missed.column.side")).width(side),
+                        Column::start("Setup").width(setup),
+                        Column::start(t!("missed.column.reason")).width(reason),
+                        Column::end(t!("missed.column.if_entered")).width(if_entered),
+                        Column::end(t!("missed.column.images")).width(images),
                     ],
                     all.iter()
                         .map(|m| {
                             let setup = m
                                 .playbook_id
-                                .and_then(|id| snapshot.playbooks.iter().find(|p| p.id == id))
-                                .map_or_else(|| t!("missed.no_playbook"), |p| p.name.clone());
+                                .and_then(|id| playbooks.iter().find(|(own, _)| *own == id))
+                                .map_or_else(|| t!("missed.no_playbook"), |(_, name)| name.clone());
                             let reason = m.reason.as_deref().map(|key| reason_label(&catalog, key));
                             let r = format::r_text(m.would_be_r());
                             let blocked = m.reason.as_deref() == Some(BLOCKED_REASON);
@@ -526,6 +554,7 @@ fn form(
     reasons: Reading<Vec<CatalogItem>>,
     symbol_field: ElementRef,
     fresh: Signal<bool>,
+    narrowed: Signal<Option<Narrowed>>,
 ) -> impl IntoElement {
     let store = store();
     let write = writer();
@@ -546,7 +575,11 @@ fn form(
             move |result| {
                 busy.set(false);
                 match result {
-                    Ok(_) => editing.set(None),
+                    Ok(_) => {
+                        editing.set(None);
+                        // The trade just saved shows in the table even if a tile's filter would hide it.
+                        narrowed.set(None);
+                    }
                     Err(message) => error.set(Some(message)),
                 }
             },

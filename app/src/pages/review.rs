@@ -311,18 +311,20 @@ impl Figures {
     }
 }
 
+/// What the tiles count. Each count asks the same question as the tile's [`Behind`], so a tile never
+/// says one number and opens another.
 fn figures(trades: &[&Closed]) -> Figures {
     let mut f = Figures { trades: trades.len(), ..Figures::default() };
     for t in trades {
         f.net += t.net;
-        f.wins += usize::from(t.score() > 0.0);
+        f.wins += usize::from(Behind::Wins.holds(t));
         f.money_trades += usize::from(t.money);
-        f.journalled += usize::from(t.journalled);
+        f.journalled += usize::from(Behind::Journaled.holds(t));
         if let Some(r) = t.r {
             f.total_r += r;
             f.r_trades += 1;
         }
-        if t.mistakes && t.score() < 0.0 {
+        if Behind::CostlyMistakes.holds(t) {
             f.mistake_net += if t.money { t.net } else { 0.0 };
             f.mistake_r += t.r.unwrap_or(0.0);
             f.mistake_trades += 1;
@@ -632,13 +634,16 @@ fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl Int
                 })
             }
         }))
-        // A read of another period that fails is said under the form it would have replaced.
-        .child(dynamic(move || if ready.get() { loaded.error().map(error_line) } else { None }))
+        // A read of another period (its review or its template) that fails is said under the form it
+        // would have replaced.
+        .child(dynamic(
+            move || if ready.get() { loaded.error().or_else(|| template.error()).map(error_line) } else { None },
+        ))
 }
 
 /// One box per question, made again only when the questions change (another period, a question
 /// added), never while one is typed in.
-fn answer_rows(answers: Signal<Vec<(String, String)>>) -> impl IntoElement {
+fn answer_rows(answers: Signal<Vec<(String, String)>>, waiting: Memo<bool>) -> impl IntoElement {
     let prompts = computed(move || answers.with(|a| a.iter().map(|(prompt, _)| prompt.clone()).collect::<Vec<_>>()));
     dynamic(move || {
         let prompts = prompts.get();
@@ -651,6 +656,11 @@ fn answer_rows(answers: Signal<Vec<(String, String)>>) -> impl IntoElement {
                         2,
                         move || answers.with(|a| a.get(index).map_or_default(|(_, answer)| answer.clone())),
                         move |typed| {
+                            // A box keeps the keyboard while the next period is read: what it takes then
+                            // would be lost, so it takes nothing.
+                            if waiting.get_untracked() {
+                                return;
+                            }
                             answers.update(|a| {
                                 if let Some(slot) = a.get_mut(index) {
                                     typed.clone_into(&mut slot.1);
@@ -722,12 +732,16 @@ fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiti
             },
         );
     };
-    view()
+    // While the period asked for is read, the boxes hold the one before: what is typed there would be
+    // replaced unsaved once the read lands, so they take nothing until then.
+    let inputs = view()
         .gap_4()
-        .child(answer_rows(answers))
+        .pointer_events(move || if waiting.get() { PointerEvents::None } else { PointerEvents::Auto })
+        .style_when(move || waiting.get(), |s| s.opacity(0.6))
+        .child(answer_rows(answers, waiting))
         .child(add_field(t!("review.add_question"), t!("review.add_question_placeholder"), move |typed| {
             let prompt = typed.trim().to_owned();
-            if !prompt.is_empty() {
+            if !prompt.is_empty() && !waiting.get_untracked() {
                 answers.update(|a| a.push((prompt, String::new())));
             }
         }))
@@ -737,35 +751,42 @@ fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiti
                 .items_center()
                 .gap_3()
                 .child(text(t!("review.grade_caption")).text_xs().text_color(move || theme().muted_foreground))
-                .child(rating(t!("review.grade"), move || grade.get(), move |next| grade.set(next))),
-        )
-        .child(dynamic(move || failure.get().map(error_line)))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    save_status(move || {
-                        if busy.get() {
-                            t!("common.saving")
-                        } else if dirty.get() {
-                            t!("review.unsaved")
-                        } else {
-                            t!("review.saved")
+                .child(rating(
+                    t!("review.grade"),
+                    move || grade.get(),
+                    move |next| {
+                        if !waiting.get_untracked() {
+                            grade.set(next);
                         }
-                    })
-                    .text_xs(),
-                )
-                .child(action_icon_when(
-                    Icon::Check,
-                    t!("review.save"),
-                    Variant::Primary,
-                    move || dirty.get() && !busy.get() && !waiting.get(),
-                    save,
+                    },
                 )),
-        )
+        );
+    view().gap_4().child(inputs).child(dynamic(move || failure.get().map(error_line))).child(
+        view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                save_status(move || {
+                    if busy.get() {
+                        t!("common.saving")
+                    } else if dirty.get() {
+                        t!("review.unsaved")
+                    } else {
+                        t!("review.saved")
+                    }
+                })
+                .text_xs(),
+            )
+            .child(action_icon_when(
+                Icon::Check,
+                t!("review.save"),
+                Variant::Primary,
+                move || dirty.get() && !busy.get() && !waiting.get(),
+                save,
+            )),
+    )
 }
 
 // --- the standout trades ------------------------------------------------------------------------

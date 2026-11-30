@@ -420,10 +420,19 @@ fn missed_trades_add_up_to_the_r_left_on_the_table() {
     app.press("role:button[R bỏ lỡ]").expect("the R missed tile is a button");
     app.wait_for_within("Đang xem: Lệnh bỏ lỡ lẽ ra thắng", WAIT).expect("the table says what it lists");
     lists(&mut app, "only the misses that would have won", (1, 1));
+    app.wait_for_within("Lệnh bỏ lỡ · 2 / 4 lệnh", WAIT).expect("the heading counts what the table lists");
     app.press("role:button[Bỏ lỡ đúng]").expect("the correct misses tile is a button");
     lists(&mut app, "only the rule-blocked miss", (0, 2));
+    app.wait_for_within("Lệnh bỏ lỡ · 1 / 4 lệnh", WAIT).expect("and again for another tile");
     app.press("role:button[Bỏ lọc theo thẻ số liệu]").expect("the ✕ clears the filter");
     lists(&mut app, "every miss again", (1, 2));
+    app.wait_for_within("Lệnh bỏ lỡ · 4 gần nhất / 4", WAIT).expect("the heading is the latest again");
+
+    // Recording a miss drops the filter, so the trade just saved shows in the table.
+    app.press("role:button[Bỏ lỡ đúng]").expect("the correct misses tile again");
+    app.wait_for_within("Lệnh bỏ lỡ · 1 / 4 lệnh", WAIT).expect("filtered");
+    app.press("role:button[Ghi lệnh bỏ lỡ]").expect("a new miss is started");
+    app.wait_for_within("Lệnh bỏ lỡ · 4 gần nhất / 4", WAIT).expect("the filter is dropped for the new trade");
 }
 
 #[test]

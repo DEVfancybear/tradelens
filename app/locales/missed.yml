@@ -66,6 +66,12 @@ missed.tile.times.other:
 missed.latest:
   vi: "Lệnh bỏ lỡ · %{shown} gần nhất / %{total}"
   en: "Missed trades · latest %{shown} of %{total}"
+missed.narrowed_count.one:
+  vi: "Lệnh bỏ lỡ · %{n} / %{total} lệnh"
+  en: "Missed trades · %{n} of %{total} trade"
+missed.narrowed_count.other:
+  vi: "Lệnh bỏ lỡ · %{n} / %{total} lệnh"
+  en: "Missed trades · %{n} of %{total} trades"
 missed.empty:
   vi: "Chưa có lệnh bỏ lỡ nào"
   en: "No missed trades yet"
