@@ -593,9 +593,12 @@ fn week_strip(
 /// The form of the day: the built-in plan, review and mood, and the trader's own properties,
 /// arranged the way the trader set the form up.
 fn form_card(data: Reading<DayData>, write: Writer, fields: Fields, loaded: Memo<bool>) -> impl IntoElement {
+    // Edits come from popovers and rows that leave the screen with them (a property deleted, hidden,
+    // renamed): their writes are tasks of the page, which outlives them (lesson 1.2).
+    let owner = Owner::current();
     let on_layout = move |layout: FormLayout| {
         fields.layout.set(layout.clone());
-        write.run(move |db: &mut Db| db.save_form_layout(&layout), |_| {});
+        owner.run(|| write.run(move |db: &mut Db| db.save_form_layout(&layout), |_| {}));
     };
     let on_value = move |key: &str, value: Option<FieldValue>| {
         let key = key.to_owned();
@@ -621,18 +624,20 @@ fn form_card(data: Reading<DayData>, write: Writer, fields: Fields, loaded: Memo
             None => all.push(def.clone()),
         });
         let key = def.key.clone();
-        write.run(
-            move |db: &mut Db| db.save_field_def(&def),
-            move |result| {
-                if let Ok(id) = result {
-                    fields.defs.update(|all| {
-                        if let Some(slot) = all.iter_mut().find(|d| d.key == key && d.id == 0) {
-                            slot.id = id;
-                        }
-                    });
-                }
-            },
-        );
+        owner.run(|| {
+            write.run(
+                move |db: &mut Db| db.save_field_def(&def),
+                move |result| {
+                    if let Ok(id) = result {
+                        fields.defs.update(|all| {
+                            if let Some(slot) = all.iter_mut().find(|d| d.key == key && d.id == 0) {
+                                slot.id = id;
+                            }
+                        });
+                    }
+                },
+            );
+        });
     };
     let moods = move || data.value().map_or_default(|d| d.moods.clone());
     let list = move || {

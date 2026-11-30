@@ -447,6 +447,9 @@ ui.properties.delete_title:
 ui.properties.delete_body:
   vi: "Giá trị đã ghi ở các lệnh cũ được giữ lại; thuộc tính chỉ biến khỏi form và khôi phục được ở Tuỳ biến form."
   en: "Values written on older trades are kept; the property only disappears from the form and can be restored in Customize forms."
+ui.properties.builtin_kept:
+  vi: "Thuộc tính có sẵn không xoá được vì thống kê và kỷ luật dùng nó; ẩn đi nếu bạn không cần."
+  en: "Built-in properties can't be deleted because the statistics and discipline use them; hide it if you don't need it."
 ui.properties.options_title:
   vi: "Lựa chọn (đổi tên ở đây thì mọi lệnh cũ đổi theo)"
   en: "Options (rename one here and every older trade follows)"

@@ -122,7 +122,7 @@ fn status() -> impl IntoElement {
 
 /// `MT5: chưa kết nối`, or how many of the accounts signed in to are connected.
 fn mt5_line(state: &crate::mt5::State) -> String {
-    match (state.accounts.len(), state.connected()) {
+    match (state.signed_in().count(), state.connected()) {
         (0, _) => t!("shell.mt5.not_connected"),
         (1, 1) => t!("shell.mt5.connected"),
         (_, 0) => t!("shell.mt5.lost"),

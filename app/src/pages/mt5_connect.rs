@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local};
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use tradelens_mt5::{AccountRef, install};
+use tradelens_mt5::{AccountRef, Password, install};
 
 use super::position;
 use crate::{
     format::{self, Sign},
-    mt5::{Live, Mt5, Notice, PasswordChoice, PlanPrompt, State, Status, mt5},
+    mt5::{KeptPassword, Live, Mt5, Notice, PasswordChoice, PlanPrompt, State, Status, mt5},
     ui::{
         chips::{Tone, chip, pnl_text},
         controls::{
@@ -41,12 +41,29 @@ struct Form {
     terminal: Signal<String>,
     /// A terminal picked with the file dialog, offered beside those found.
     picked: Signal<Option<PathBuf>>,
-    /// The login and server last filled in from a chosen terminal: a field still holding them may be
+    /// What was last filled in from a chosen terminal or account: a field still holding it may be
     /// filled again, one the trader typed in is left alone.
-    filled: Signal<(String, String)>,
+    filled: Signal<Filled>,
     /// The terminal (or account copy) chosen last, whose account is being read: a read that arrives
     /// after another was chosen is dropped.
     reading: Signal<String>,
+}
+
+/// What the form's fields were last filled in with from a chosen terminal or account kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Filled {
+    login: String,
+    server: String,
+    /// The password kept for the account chosen (masked in its field), `None` for a terminal and
+    /// once "Đăng nhập" was pressed. A [`Password`], so that `Debug` never shows it.
+    password: Option<Password>,
+}
+
+impl Filled {
+    /// The password filled in, empty when none was.
+    fn password_text(&self) -> &str {
+        self.password.as_ref().map_or("", Password::expose)
+    }
 }
 
 pub(super) fn mt5_card() -> impl IntoElement {
@@ -65,7 +82,7 @@ pub(super) fn mt5_card() -> impl IntoElement {
         server: signal(String::new()),
         terminal: signal(String::new()),
         picked: signal(None),
-        filled: signal((String::new(), String::new())),
+        filled: signal(Filled::default()),
         reading: signal(String::new()),
     };
     card(
@@ -107,7 +124,8 @@ fn setup_view(mt5: Mt5) -> impl IntoElement {
                 })
                 .when_some(missing.filter(|_| idle), |v, missing| v.child(warning_banner(missing.text())))
                 .when_some(line, |v, line| v.child(text(line).text_xs().text_color(move || theme().muted_foreground)))
-                .when(!setup.demo && setup.checked, |v| {
+                // Off Windows there is nothing to check again or install: the banner says why.
+                .when(!setup.demo && setup.checked && cfg!(windows), |v| {
                     v.child(
                         view()
                             .flex_row()
@@ -205,6 +223,7 @@ impl Blocked {
     fn text(self) -> String {
         match self {
             Self::DemoBusy => t!("mt5_connect.blocked.demo_busy"),
+            Self::NotWindows if cfg!(target_os = "macos") => t!("mt5_connect.blocked.not_on_macos"),
             Self::NotWindows => t!("mt5_connect.blocked.not_windows"),
             Self::Busy => t!("mt5_connect.blocked.busy"),
             Self::Checking => t!("mt5_connect.blocked.checking"),
@@ -262,6 +281,8 @@ fn sign_in_form(mt5: Mt5, form: Form) -> impl IntoElement {
         let choice = if form.remember.get_untracked() { PasswordChoice::Remember } else { PasswordChoice::ThisRunOnly };
         mt5.sign_in(account, terminal, &form.password.get_untracked(), choice);
         form.password.set(String::new());
+        // The kept password is in the link's hands now: the form holds no copy of it.
+        form.filled.update(|filled| filled.password = None);
     };
     view()
         .gap_3()
@@ -272,7 +293,19 @@ fn sign_in_form(mt5: Mt5, form: Form) -> impl IntoElement {
         .child(text(t!("mt5_connect.sign_in_title")).text_sm().font_weight(FontWeight::MEDIUM))
         .child(fields_row(form))
         .child(remember_row(form))
-        .child(dynamic(move || (!demo.get()).then(|| untracked(|| terminal_row(mt5, form)))))
+        .child({
+            // The demo has no terminal to choose, only the accounts kept: the row shows once one is.
+            let files = crate::mt5::folder();
+            let row = computed(move || {
+                let demo = demo.get();
+                let offered = !demo
+                    || files
+                        .as_deref()
+                        .is_some_and(|files| mt5.state.with(|state| !crate::mt5::kept_copies(state, files).is_empty()));
+                offered.then_some(demo)
+            });
+            dynamic(move || row.get().map(|_| untracked(|| terminal_row(mt5, form))))
+        })
         .child(
             view()
                 .flex_row()
@@ -352,8 +385,9 @@ fn remember_row(form: Form) -> impl IntoElement {
 }
 
 /// The installed terminal to copy, chosen among those found or picked with the file dialog, or an
-/// account kept, whose login and server it fills in.
+/// account kept, whose login, server and kept password it fills in. The demo picks no terminal.
 fn terminal_row(mt5: Mt5, form: Form) -> impl IntoElement {
+    let demo = mt5.state.with_untracked(|state| state.setup.demo);
     let owner = root_owner();
     let files = crate::mt5::folder();
     let choices = computed(move || {
@@ -404,7 +438,7 @@ fn terminal_row(mt5: Mt5, form: Form) -> impl IntoElement {
                 })
             }),
         ))
-        .child(action(t!("mt5_connect.pick"), Variant::Ghost, pick))
+        .when(!demo, |v| v.child(action(t!("mt5_connect.pick"), Variant::Ghost, pick)))
 }
 
 /// Chooses the terminal at `terminal` and fills the login and the server with the account it
@@ -413,8 +447,9 @@ fn terminal_row(mt5: Mt5, form: Form) -> impl IntoElement {
 /// cancel); what arrives after another terminal was chosen is dropped.
 ///
 /// A copy the app made for an account only names that account: its login and server are filled in
-/// (as the settings keep them, for an account kept), and the terminal goes back at once to the first
-/// one that is no such copy, the MetaTrader the new account is copied from.
+/// (as the settings keep them, for an account kept), then the password kept for it once read
+/// ([`fill_password`]), and the terminal goes back at once to the first one that is no such copy,
+/// the MetaTrader the new account is copied from.
 fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
     let chosen = terminal.to_owned();
     // At once, so that a sign-in pressed before the account is read never copies the copy.
@@ -423,7 +458,17 @@ fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
     form.terminal.set(source.unwrap_or_else(|| chosen.clone()));
     form.reading.set(chosen.clone());
     if let Some(account) = kept_account(mt5, &chosen) {
-        fill_from_terminal(form, (account.login, account.server));
+        let filled = Filled { login: account.login.clone(), server: account.server.clone(), password: None };
+        fill_from_terminal(form, filled.clone());
+        mt5.kept_password(&account, move |kept| {
+            // Only into a form that still shows the account chosen last.
+            let shown = form.reading.get_untracked() == chosen
+                && form.login.get_untracked() == filled.login
+                && form.server.get_untracked() == filled.server;
+            if let (true, Some(kept)) = (shown, kept) {
+                fill_password(form, &kept);
+            }
+        });
         return;
     }
     owner.run(move || {
@@ -431,15 +476,25 @@ fn choose_terminal(owner: Owner, mt5: Mt5, form: Form, terminal: &str) {
             let path = PathBuf::from(&chosen);
             let Ok(last) = blocking(move || install::last_login(&path)).await else { return };
             if form.reading.get_untracked() == chosen {
-                fill_from_terminal(form, last.unwrap_or_default());
+                let (login, server) = last.unwrap_or_default();
+                fill_from_terminal(form, Filled { login, server, password: None });
             }
         });
     });
 }
 
+/// Puts the password kept for the account chosen into its (masked) field, unless the trader typed
+/// another, and ticks "Lưu mật khẩu" as it is kept: "Đăng nhập" then signs in without retyping it.
+fn fill_password(form: Form, kept: &KeptPassword) {
+    fill_from_terminal(form, Filled { password: Some(kept.password.clone()), ..form.filled.get_untracked() });
+    if form.password.get_untracked() == kept.password.expose() {
+        form.remember.set(kept.choice == PasswordChoice::Remember);
+    }
+}
+
 /// Asks, from the press, whether to remove the account kept whose copy is `copy` (the ✕ of its row
-/// in the select); on yes it is forgotten as "Đăng xuất" does: disconnected, out of the settings and
-/// the list, its password out of the credential store when one was kept.
+/// in the select); on yes it is forgotten: disconnected, out of the settings and the list, its
+/// password out of the credential store when one was kept, its portable terminal removed.
 fn remove_saved(owner: Owner, mt5: Mt5, copy: &str) {
     let Some(account) = kept_account(mt5, copy) else { return };
     confirm_then(
@@ -471,17 +526,20 @@ fn source_terminal(state: &State) -> Option<String> {
         .map(|install| install.terminal.display().to_string())
 }
 
-/// Puts `login` and `server` (empty when the terminal tells none) into the fields that are empty or
-/// still hold what the previous terminal filled in; a value the trader typed stays.
-fn fill_from_terminal(form: Form, (login, server): (String, String)) {
-    let (filled_login, filled_server) = form.filled.get_untracked();
-    if may_fill(&form.login.get_untracked(), &filled_login) {
-        form.login.set(login.clone());
+/// Puts the login, the server and the password of `next` (empty when the terminal tells none) into
+/// the fields that are empty or still hold what was filled in before; a value the trader typed stays.
+fn fill_from_terminal(form: Form, next: Filled) {
+    let before = form.filled.get_untracked();
+    if may_fill(&form.login.get_untracked(), &before.login) {
+        form.login.set(next.login.clone());
     }
-    if may_fill(&form.server.get_untracked(), &filled_server) {
-        form.server.set(server.clone());
+    if may_fill(&form.server.get_untracked(), &before.server) {
+        form.server.set(next.server.clone());
     }
-    form.filled.set((login, server));
+    if may_fill(&form.password.get_untracked(), before.password_text()) {
+        form.password.set(next.password_text().to_owned());
+    }
+    form.filled.set(next);
 }
 
 /// Whether a field holding `now` may take a terminal's value: it is empty, or holds what was filled
@@ -529,12 +587,12 @@ fn account_line(live: &Live) -> String {
     parts.join(" · ")
 }
 
-/// The accounts, one block each. The list is rebuilt only when an account comes or goes: each
-/// block follows its account's figures in place, so that a press on its buttons is never lost to a
-/// poll (every 2 s).
+/// The accounts signed in to, one block each (one signed out of is only offered in the Terminal MT5
+/// select). The list is rebuilt only when an account comes or goes: each block follows its
+/// account's figures in place, so that a press on its buttons is never lost to a poll (every 2 s).
 fn accounts_view(mt5: Mt5) -> impl IntoElement {
     let accounts = computed(move || {
-        mt5.state.with(|state| state.accounts.iter().map(|live| live.account.clone()).collect::<Vec<_>>())
+        mt5.state.with(|state| state.signed_in().map(|live| live.account.clone()).collect::<Vec<_>>())
     });
     dynamic(move || {
         let accounts = accounts.get();
@@ -560,7 +618,7 @@ fn account_row(mt5: Mt5, account: AccountRef) -> impl IntoElement {
             live.as_ref().map_or_default(|live| live.positions.iter().map(|p| p.ticket).collect::<Vec<_>>())
         })
     });
-    let forget = {
+    let sign_out = {
         let account = account.clone();
         move || {
             let account = account.clone();
@@ -570,7 +628,7 @@ fn account_row(mt5: Mt5, account: AccountRef) -> impl IntoElement {
                 t!("mt5_connect.forget.title"),
                 t!("mt5_connect.forget.body", title = title),
                 t!("mt5_connect.forget.confirm"),
-                move || mt5.forget(&account),
+                move || mt5.sign_out(&account),
             );
         }
     };
@@ -638,14 +696,14 @@ fn account_row(mt5: Mt5, account: AccountRef) -> impl IntoElement {
                 })
             })
         }))
-        .child(account_buttons(status, reconnect, forget))
+        .child(account_buttons(status, reconnect, sign_out))
 }
 
 /// An account's buttons: "Reconnect" while its link is stuck (`offers_reconnect`), and "Sign out".
 fn account_buttons(
     status: Memo<Option<Status>>,
     reconnect: impl Fn() + Clone + 'static,
-    forget: impl Fn() + 'static,
+    sign_out: impl Fn() + 'static,
 ) -> impl IntoElement {
     view()
         .flex_row()
@@ -656,7 +714,7 @@ fn account_buttons(
             let reconnect = reconnect.clone();
             stuck.then(|| untracked(|| action(t!("mt5_connect.reconnect"), Variant::Secondary, reconnect)))
         }))
-        .child(action(t!("mt5_connect.sign_out"), Variant::Destructive, forget))
+        .child(action(t!("mt5_connect.sign_out"), Variant::Destructive, sign_out))
 }
 
 /// Whether an account in `status` shows "Reconnect": only when its link gave up or keeps failing,

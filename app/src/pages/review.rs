@@ -1,6 +1,8 @@
 //! Tổng kết & xem lại (Review): the week/month review questions, the review queue, the note templates.
 //! Design: `docs/design/screens/review.html`. The AI summary is not built yet: a disabled card.
 
+use std::collections::BTreeSet;
+
 use chrono::{Duration, NaiveDate};
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -17,9 +19,11 @@ use super::{
 use crate::i18n::plural;
 use crate::{
     format::{self, Sign},
-    insight, month_report, nav,
+    insight, month_report,
+    nav::{self, Route},
     snapshot::Snapshot,
     store::{Reading, query, query_with, store, writer},
+    trade_list::{Filter, Focus},
     ui::{
         chips::{Tone, chip, pnl_text},
         controls::{
@@ -30,12 +34,16 @@ use crate::{
         icons::Icon,
         lines::{filled, line_list},
         list_item::{Column, mini_table},
-        parts::{card, empty_state, error_line, page_with, save_status, stat_tile},
+        parts::{card, empty_state, error_line, page_with, save_status, stat_tile_button},
         queue::queue_row,
     },
 };
 
 const PERIODS: [Period; 2] = [Period::Week, Period::Month];
+
+/// The narrowest the period's date trigger gets, in points: room for the longest week title
+/// (`Tuần 52 · 29/12–04/01`, `Week 52 · …`) with its calendar glyph, so a month takes as much room.
+const PERIOD_TRIGGER_WIDTH: f32 = 184.0;
 
 /// A period to show: the search sets it; the page applies it and clears it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -158,7 +166,10 @@ fn period_nav(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEle
                 || chrono::Local::now().date_naive(),
                 move |day| anchor.set(day),
             ),
-            date_trigger(move || period.get().title(period.get().bounds(anchor.get()).0)),
+            // As wide for a month as for a week: the controls before it in the header stay where they
+            // are, so pressing Tuần then Tháng quickly hits the same buttons and nothing jumps.
+            date_trigger(move || period.get().title(period.get().bounds(anchor.get()).0))
+                .min_w(px(PERIOD_TRIGGER_WIDTH)),
         ))
         .child(icon_action(Icon::ChevronRight, t!("review.next"), Variant::Ghost, move || {
             anchor.set(after(period.get_untracked(), anchor.get_untracked()));
@@ -307,18 +318,20 @@ impl Figures {
     }
 }
 
+/// What the tiles count. Each count asks the same question as the tile's [`Behind`], so a tile never
+/// says one number and opens another.
 fn figures(trades: &[&Closed]) -> Figures {
     let mut f = Figures { trades: trades.len(), ..Figures::default() };
     for t in trades {
         f.net += t.net;
-        f.wins += usize::from(t.score() > 0.0);
+        f.wins += usize::from(Behind::Wins.holds(t));
         f.money_trades += usize::from(t.money);
-        f.journalled += usize::from(t.journalled);
+        f.journalled += usize::from(Behind::Journaled.holds(t));
         if let Some(r) = t.r {
             f.total_r += r;
             f.r_trades += 1;
         }
-        if t.mistakes && t.score() < 0.0 {
+        if Behind::CostlyMistakes.holds(t) {
             f.mistake_net += if t.money { t.net } else { 0.0 };
             f.mistake_r += t.r.unwrap_or(0.0);
             f.mistake_trades += 1;
@@ -404,6 +417,61 @@ fn r_note(total: f64, measured: usize) -> String {
     t!("review.r_note.expectancy", r = format::r_average(Some(average)))
 }
 
+/// The trades of the period a tile stands for, which pressing it opens on the trades page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Behind {
+    /// Every trade closed in the period: the net result.
+    Closed,
+    /// The period's trades that have an R.
+    WithR,
+    Wins,
+    Journaled,
+    /// The losing trades marked with a mistake: what "Chi phí lỗi" adds up.
+    CostlyMistakes,
+}
+
+impl Behind {
+    fn holds(self, trade: &Closed) -> bool {
+        match self {
+            Self::Closed => true,
+            Self::WithR => trade.r.is_some(),
+            Self::Wins => trade.score() > 0.0,
+            Self::Journaled => trade.journalled,
+            Self::CostlyMistakes => trade.mistakes && trade.score() < 0.0,
+        }
+    }
+
+    /// How many trades stand behind the tile, from the figures it shows.
+    fn count(self, figures: &Figures) -> usize {
+        match self {
+            Self::Closed => figures.trades,
+            Self::WithR => figures.r_trades,
+            Self::Wins => figures.wins,
+            Self::Journaled => figures.journalled,
+            Self::CostlyMistakes => figures.mistake_trades,
+        }
+    }
+
+    /// What the trades page says it shows, with the period's title.
+    fn title(self, period: &str) -> String {
+        match self {
+            Self::Closed => t!("review.behind.closed", period = period),
+            Self::WithR => t!("review.behind.with_r", period = period),
+            Self::Wins => t!("review.behind.wins", period = period),
+            Self::Journaled => t!("review.behind.journaled", period = period),
+            Self::CostlyMistakes => t!("review.behind.mistakes", period = period),
+        }
+    }
+}
+
+/// The trades page's filter that shows the trades of `period` starting `start` behind a tile.
+fn filter_behind(snapshot: &Snapshot, period: Period, start: NaiveDate, behind: Behind) -> Filter {
+    let closed = closed_trades(snapshot);
+    let keys: BTreeSet<TradeKey> =
+        within(&closed, period, start).into_iter().filter(|t| behind.holds(t)).map(|t| t.key.clone()).collect();
+    Filter { focus: Some(Focus { title: behind.title(&period.title(start)), keys }), ..Filter::default() }
+}
+
 fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoElement {
     let store = store();
     let now = computed(move || {
@@ -412,11 +480,21 @@ fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEl
         figures(&within(&closed_trades(&snapshot), period.get(), first))
     });
     let money = move |value: f64| format::money(value, Sign::Always, &store.snapshot().currency);
+    let pressable = move |behind: Behind| move || now.with(|f| behind.count(f) > 0);
+    let open = move |behind: Behind| {
+        move || {
+            let period = period.get_untracked();
+            let (first, _) = period.bounds(anchor.get_untracked());
+            store.trade_filter.set(filter_behind(&store.snapshot_now(), period, first, behind));
+            nav::go(Route::Trades);
+        }
+    };
     view()
         .flex_row()
         .flex_wrap()
         .gap_3()
-        .child(stat_tile(
+        .child(stat_tile_button(
+            "Net",
             "Net",
             move || {
                 // No trade of the period has money: the R tile has its result, and an amount of zero would lie.
@@ -437,26 +515,38 @@ fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEl
                     }
                 })
             },
+            pressable(Behind::Closed),
+            open(Behind::Closed),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            "R",
             "R",
             move || {
                 let (r, n) = now.with(|f| (f.total_r, f.r_trades));
                 (format::r_text((n > 0).then_some(r)), tone_of(r))
             },
             move || now.with(|f| r_note(f.total_r, f.r_trades)),
+            pressable(Behind::WithR),
+            open(Behind::WithR),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("review.tile.win"),
             t!("review.tile.win"),
             move || (now.with(|f| share(f.wins, f.trades)), Tone::Neutral),
             move || now.with(|f| format!("{} / {}", f.wins, f.trades)),
+            pressable(Behind::Wins),
+            open(Behind::Wins),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("review.tile.journaled"),
             t!("review.tile.journaled"),
             move || (now.with(|f| share(f.journalled, f.trades)), Tone::Neutral),
             move || now.with(|f| plural!(f.trades, "review.tile.journaled_of", done = f.journalled, all = f.trades)),
+            pressable(Behind::Journaled),
+            open(Behind::Journaled),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("review.tile.mistake_cost"),
             t!("review.tile.mistake_cost"),
             move || {
                 if now.with(Figures::in_r) {
@@ -475,37 +565,30 @@ fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEl
                     }
                 })
             },
+            pressable(Behind::CostlyMistakes),
+            open(Behind::CostlyMistakes),
         ))
 }
 
 // --- the review form --------------------------------------------------------------------------
 
-/// The review of one period as the form opens it, once its stored review and template are read.
-#[derive(Debug, Clone, PartialEq)]
-struct Source {
-    period: Period,
-    start: NaiveDate,
-    review: PeriodReview,
-}
-
-/// The stored review of the period, or a blank one made from the template.
+/// The stored review of the period, or a blank one made from the template, once both are read for it.
 fn source_of(
     period: Period,
     start: NaiveDate,
     read: Option<&(Period, NaiveDate, Option<PeriodReview>)>,
     template: Option<&ReviewTemplate>,
     account: Option<i64>,
-) -> Option<Source> {
+) -> Option<PeriodReview> {
     let (read_period, read_start, stored) = read?;
     if (*read_period, *read_start) != (period, start) {
         // The read is for the period shown before: wait for the next.
         return None;
     }
-    let review = match stored {
+    Some(match stored {
         Some(stored) => stored.clone(),
         None => PeriodReview::blank(template.filter(|t| t.period == period)?, start, account),
-    };
-    Some(Source { period, start, review })
+    })
 }
 
 fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoElement {
@@ -523,9 +606,17 @@ fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl Int
         let start = p.bounds(anchor.get()).0;
         source_of(p, start, loaded.value().as_deref(), template.value().as_deref(), store.accounts.get().id())
     });
-    // Which review the form is for. A change in what is stored of it (a write of this form, a sync) is
-    // not another review: the form follows it, instead of being made again under the typing.
-    let shown = computed(move || source.with(|s| s.as_ref().map(|s| (s.period, s.start, s.review.account_id))));
+    // The review on screen: the one asked for once it is read, until then the one shown before. A
+    // switch of period thus never collapses the form to a loading line while the next review is read.
+    let shown = signal(None::<PeriodReview>);
+    effect(move || {
+        if let Some(next) = source.get() {
+            untracked(|| shown.set(Some(next)));
+        }
+    });
+    let ready = computed(move || shown.with(Option::is_some));
+    // The period asked for is not read yet: the form still holds the one before, and is not saved.
+    let waiting = computed(move || source.with(Option::is_none));
     view()
         .p_5()
         .gap_4()
@@ -534,30 +625,37 @@ fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl Int
         .border_color(move || theme().border)
         .bg(move || theme().card)
         .child(text(t!("review.questions")).text_sm().font_weight(FontWeight::SEMIBOLD))
-        .child(dynamic(move || match shown.get() {
-            // The form is made once for the review it shows, then follows what is stored of it.
-            Some(_) => untracked(|| match source.get_untracked() {
-                Some(first) => answers_form(first, source).into_element(),
-                None => view().into_element(),
-            }),
-            None => untracked(|| {
-                text(move || loaded.error().unwrap_or_else(|| t!("common.loading")))
-                    .text_sm()
-                    .text_color(move || theme().muted_foreground)
-                    .into_element()
-            }),
+        .child(dynamic(move || {
+            if ready.get() {
+                // Made once, then it follows the review shown: another period, or what is stored of it.
+                untracked(|| match shown.get_untracked() {
+                    Some(first) => answers_form(first, shown, waiting).into_element(),
+                    None => view().into_element(),
+                })
+            } else {
+                untracked(|| {
+                    text(move || loaded.error().unwrap_or_else(|| t!("common.loading")))
+                        .text_sm()
+                        .text_color(move || theme().muted_foreground)
+                        .into_element()
+                })
+            }
         }))
+        // A read of another period (its review or its template) that fails is said under the form it
+        // would have replaced.
+        .child(dynamic(
+            move || if ready.get() { loaded.error().or_else(|| template.error()).map(error_line) } else { None },
+        ))
 }
 
-/// One box per question, made again only when the number of questions changes, never while one
-/// is typed in.
-fn answer_rows(answers: Signal<Vec<(String, String)>>) -> impl IntoElement {
-    let count = computed(move || answers.with(Vec::len));
+/// One box per question, made again only when the questions change (another period, a question
+/// added), never while one is typed in.
+fn answer_rows(answers: Signal<Vec<(String, String)>>, waiting: Memo<bool>) -> impl IntoElement {
+    let prompts = computed(move || answers.with(|a| a.iter().map(|(prompt, _)| prompt.clone()).collect::<Vec<_>>()));
     dynamic(move || {
-        let count = count.get();
+        let prompts = prompts.get();
         untracked(|| {
-            view().gap_4().children((0..count).map(move |index| {
-                let prompt = answers.with(|a| a.get(index).map_or_default(|(p, _)| p.clone()));
+            view().gap_4().children(prompts.into_iter().enumerate().map(move |(index, prompt)| {
                 view().gap_1().child(text(prompt.clone()).text_xs().text_color(move || theme().muted_foreground)).child(
                     textarea(
                         prompt,
@@ -565,6 +663,11 @@ fn answer_rows(answers: Signal<Vec<(String, String)>>) -> impl IntoElement {
                         2,
                         move || answers.with(|a| a.get(index).map_or_default(|(_, answer)| answer.clone())),
                         move |typed| {
+                            // A box keeps the keyboard while the next period is read: what it takes then
+                            // would be lost, so it takes nothing.
+                            if waiting.get_untracked() {
+                                return;
+                            }
                             answers.update(|a| {
                                 if let Some(slot) = a.get_mut(index) {
                                     typed.clone_into(&mut slot.1);
@@ -578,29 +681,40 @@ fn answer_rows(answers: Signal<Vec<(String, String)>>) -> impl IntoElement {
     })
 }
 
-/// The questions of one review, the discipline grade and the button that stores them.
-fn answers_form(first: Source, latest: Memo<Option<Source>>) -> impl IntoElement {
+/// Which review a form holds: its period and account. What is stored of it may change; it stays the same review.
+fn identity(review: &PeriodReview) -> (Period, NaiveDate, Option<i64>) {
+    (review.period, review.start, review.account_id)
+}
+
+/// The questions of the review shown, the discipline grade and the button that stores them. Made
+/// once: another period, or a change in what is stored, is laid into the same boxes.
+fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiting: Memo<bool>) -> impl IntoElement {
     let write = writer();
-    let answers = signal(first.review.answers.clone());
-    let grade = signal(first.review.rating);
-    let saved = signal(first.review.clone());
+    let answers = signal(first.answers.clone());
+    let grade = signal(first.rating);
+    let saved = signal(first.clone());
     // The stored review the edits are laid over (its id, once it has one).
-    let base = signal(first.review);
+    let base = signal(first);
     let busy = signal(false);
     let failure = signal(None::<String>);
     let current = move || PeriodReview { answers: answers.get(), rating: grade.get(), ..base.get() };
     let dirty = computed(move || current() != saved.get());
-    // What is stored of this review changed (this form's own save read back, another window, a sync):
-    // shown unless the trader has edits that are not saved, which are theirs.
     effect(move || {
         let Some(next) = latest.get() else { return };
         untracked(|| {
-            if !dirty.get_untracked() {
+            let other = identity(&next) != base.with(identity);
+            // Another review (another period or account) replaces the form's content. A change in what
+            // is stored of this one (its own save read back, another window, a sync) is shown unless the
+            // trader has edits that are not saved, which are theirs.
+            if other || !dirty.get_untracked() {
                 batch(|| {
-                    answers.set(next.review.answers.clone());
-                    grade.set(next.review.rating);
-                    saved.set(next.review.clone());
-                    base.set(next.review);
+                    if other {
+                        failure.set(None);
+                    }
+                    answers.set(next.answers.clone());
+                    grade.set(next.rating);
+                    saved.set(next.clone());
+                    base.set(next);
                 });
             }
         });
@@ -614,6 +728,10 @@ fn answers_form(first: Source, latest: Memo<Option<Source>>) -> impl IntoElement
             move |db| db.save_review(&review),
             move |result| {
                 busy.set(false);
+                // The form may show another period by now: what was saved is not what it holds.
+                if base.with_untracked(identity) != identity(&stored) {
+                    return;
+                }
                 match result {
                     Ok(_) => saved.set(stored),
                     Err(message) => failure.set(Some(message)),
@@ -621,12 +739,16 @@ fn answers_form(first: Source, latest: Memo<Option<Source>>) -> impl IntoElement
             },
         );
     };
-    view()
+    // While the period asked for is read, the boxes hold the one before: what is typed there would be
+    // replaced unsaved once the read lands, so they take nothing until then.
+    let inputs = view()
         .gap_4()
-        .child(answer_rows(answers))
+        .pointer_events(move || if waiting.get() { PointerEvents::None } else { PointerEvents::Auto })
+        .style_when(move || waiting.get(), |s| s.opacity(0.6))
+        .child(answer_rows(answers, waiting))
         .child(add_field(t!("review.add_question"), t!("review.add_question_placeholder"), move |typed| {
             let prompt = typed.trim().to_owned();
-            if !prompt.is_empty() {
+            if !prompt.is_empty() && !waiting.get_untracked() {
                 answers.update(|a| a.push((prompt, String::new())));
             }
         }))
@@ -636,56 +758,87 @@ fn answers_form(first: Source, latest: Memo<Option<Source>>) -> impl IntoElement
                 .items_center()
                 .gap_3()
                 .child(text(t!("review.grade_caption")).text_xs().text_color(move || theme().muted_foreground))
-                .child(rating(t!("review.grade"), move || grade.get(), move |next| grade.set(next))),
-        )
-        .child(dynamic(move || failure.get().map(error_line)))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    save_status(move || {
-                        if busy.get() {
-                            t!("common.saving")
-                        } else if dirty.get() {
-                            t!("review.unsaved")
-                        } else {
-                            t!("review.saved")
+                .child(rating(
+                    t!("review.grade"),
+                    move || grade.get(),
+                    move |next| {
+                        if !waiting.get_untracked() {
+                            grade.set(next);
                         }
-                    })
-                    .text_xs(),
-                )
-                .child(action_icon_when(
-                    Icon::Check,
-                    t!("review.save"),
-                    Variant::Primary,
-                    move || dirty.get() && !busy.get(),
-                    save,
+                    },
                 )),
-        )
+        );
+    view().gap_4().child(inputs).child(dynamic(move || failure.get().map(error_line))).child(
+        view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                save_status(move || {
+                    if busy.get() {
+                        t!("common.saving")
+                    } else if dirty.get() {
+                        t!("review.unsaved")
+                    } else {
+                        t!("review.saved")
+                    }
+                })
+                .text_xs(),
+            )
+            .child(action_icon_when(
+                Icon::Check,
+                t!("review.save"),
+                Variant::Primary,
+                move || dirty.get() && !busy.get() && !waiting.get(),
+                save,
+            )),
+    )
 }
 
 // --- the standout trades ------------------------------------------------------------------------
 
+/// A row of "Lệnh nổi bật" as it is shown.
+#[derive(Debug, Clone, PartialEq)]
+struct HighlightRow {
+    kind: Highlight,
+    key: TradeKey,
+    title: String,
+    setup: String,
+    r: String,
+    net: String,
+}
+
 fn highlights_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoElement {
     let store = store();
+    // A memo: a re-read, or another period with the same standout trades, builds nothing again.
+    let rows = computed(move || {
+        let p = period.get();
+        let start = p.bounds(anchor.get()).0;
+        let snapshot = store.snapshot();
+        let trades = closed_trades(&snapshot);
+        let inside = within(&trades, p, start);
+        highlights(&inside)
+            .into_iter()
+            .map(|(kind, t)| HighlightRow {
+                kind,
+                key: t.key.clone(),
+                title: t.title.clone(),
+                setup: t.setup.clone(),
+                r: format::r_text(t.r),
+                net: if t.money { format::money(t.net, Sign::Always, &snapshot.currency) } else { "—".to_owned() },
+            })
+            .collect::<Vec<_>>()
+    });
     card(
         t!("review.highlights"),
         dynamic(move || {
-            let p = period.get();
-            let start = p.bounds(anchor.get()).0;
-            let snapshot = store.snapshot();
+            let picked = rows.get();
             untracked(|| {
-                let trades = closed_trades(&snapshot);
-                let inside = within(&trades, p, start);
-                let picked = highlights(&inside);
                 if picked.is_empty() {
                     return empty_state(t!("review.highlights_empty"), t!("review.highlights_empty_hint"))
                         .into_element();
                 }
-                let currency = snapshot.currency.clone();
                 mini_table(
                     vec![
                         Column::start(t!("review.column.trade")),
@@ -695,22 +848,18 @@ fn highlights_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl In
                     ],
                     picked
                         .into_iter()
-                        .map(|(kind, t)| {
-                            let key = t.key.clone();
-                            let r = format::r_text(t.r);
-                            let net =
-                                if t.money { format::money(t.net, Sign::Always, &currency) } else { "—".to_owned() };
+                        .map(|HighlightRow { kind, key, title, setup, r, net }| {
                             vec![
                                 view()
                                     .flex_row()
                                     .items_center()
                                     .gap_2()
                                     .child(chip(kind.label(), kind.tone()))
-                                    .child(action(t.title.clone(), Variant::Ghost, move || {
+                                    .child(action(title, Variant::Ghost, move || {
                                         nav::show_trade(key.clone());
                                     }))
                                     .into_element(),
-                                text(t.setup.clone()).text_sm().number_of_lines(1).into_element(),
+                                text(setup).text_sm().number_of_lines(1).into_element(),
                                 pnl_text(move || r.clone()).into_element(),
                                 pnl_text(move || net.clone()).into_element(),
                             ]
@@ -1034,8 +1183,8 @@ mod tests {
         let start = day("2026-11-16");
         let read = (Period::Week, start, None);
         let source = source_of(Period::Week, start, Some(&read), Some(&template), Some(2)).expect("a blank review");
-        assert_eq!(source.review.answers.len(), 4);
-        assert_eq!(source.review.account_id, Some(2));
+        assert_eq!(source.answers.len(), 4);
+        assert_eq!(source.account_id, Some(2));
         assert!(
             source_of(Period::Week, day("2026-11-23"), Some(&read), Some(&template), None).is_none(),
             "an older read"
@@ -1045,7 +1194,7 @@ mod tests {
         let stored = PeriodReview { rating: 4, ..PeriodReview::blank(&template, start, None) };
         let read = (Period::Week, start, Some(stored.clone()));
         assert_eq!(
-            source_of(Period::Week, start, Some(&read), None, None).map(|s| s.review),
+            source_of(Period::Week, start, Some(&read), None, None),
             Some(stored),
             "a stored review needs no template"
         );

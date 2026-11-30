@@ -15,6 +15,7 @@ Ngày là ước lượng cho một người làm toàn thời gian; mỗi mốc
 
 | Bản | Ngày | Có gì | Tải |
 |---|---|---|---|
+| **0.3.3** | 30/11/2026 | Có bản macOS (bản universal, chưa ký: mở lần đầu bằng chuột phải › Open; kết nối MT5 trực tiếp không hỗ trợ trên Mac, dùng Import báo cáo MT5). "Đăng xuất" MT5 giữ tài khoản và mật khẩu đã lưu trong ô Terminal MT5, chọn lại thì tự điền mật khẩu; chỉ nút ✕ mới bỏ tài khoản. Thẻ số liệu ở Tổng kết mở các lệnh đứng sau con số, thẻ ở Lệnh bỏ lỡ lọc bảng. Lệnh bỏ lỡ chọn lại để sửa được, chip lý do không tràn cột. Tổng kết không nhảy khi bấm nhanh Tuần/Tháng. Xoá thuộc tính tự thêm ngay trong danh sách thuộc tính (nút đỏ cuối menu); thuộc tính có sẵn chỉ ẩn được. Danh sách ô chọn rộng theo tên dài nhất. Bản 0.3.2 tự cập nhật lên bản này | [Release v0.3.3](https://github.com/DEVfancybear/tradelens/releases/tag/v0.3.3): `TradeLens-0.3.3-windows-x86_64.zip` và `TradeLens-macos.dmg` |
 | **0.3.2** | 29/11/2026 | Thẻ số liệu ở Tổng quan bấm được, mở các lệnh đứng sau con số (Max drawdown mở các lệnh của đợt sụt lớn nhất); ô và cột của "Giờ vào lệnh × thứ", "Theo thứ trong tuần", "Phân phối R" ở Phân tích và dòng "Vi phạm 30 ngày" ở Tài khoản & kỷ luật cũng mở các lệnh của chúng. Lọc lệnh Hoà. "Khung vào lệnh" trong kế hoạch thêm và xoá được. Risk lệnh không có SL tính bằng số tiền đã lỗ. Xoá mục checklist được lưu. Thẻ Hôm nay và Vi phạm 30 ngày ghi tên tài khoản. Ô Terminal MT5 liệt kê mỗi tài khoản đã đăng nhập một lần, có nút xoá; bỏ thẻ Script Python. Số trên thẻ hẹp thu nhỏ thay vì chỉ còn "-". Bản 0.3.1 tự cập nhật lên bản này | [Release v0.3.2](https://github.com/DEVfancybear/tradelens/releases/tag/v0.3.2): cùng bộ file như 0.1.0 (`TradeLens-0.3.2-windows-x86_64.zip`) |
 | **0.3.1** | 28/11/2026 | Sửa lỗi mọi lệnh MT5 hiện hai lần: terminal chưa đăng nhập xong báo login `0` và lịch sử bị lưu thành tài khoản ma; giờ chỉ dữ liệu của đúng tài khoản được lưu, terminal được đọc lại thay vì khởi động lại, và login `0` không bao giờ được lưu, kể cả khi đồng bộ từ máy bản cũ. Nút "Xoá tài khoản" ở Tài khoản & kỷ luật để bỏ tài khoản ma (nhật ký, ghi chú ngày, tổng kết, lệnh bỏ lỡ, checklist chuyển sang tài khoản thật có cùng lệnh; các máy đồng bộ xoá theo; hãy cập nhật mọi máy trước khi xoá). Ô "Lưu mật khẩu" khi đăng nhập MT5. Chọn bản sao tài khoản ở Terminal MT5 chỉ điền số tài khoản và server. Bản 0.3.0 tự cập nhật lên bản này | [Release v0.3.1](https://github.com/DEVfancybear/tradelens/releases/tag/v0.3.1): cùng bộ file như 0.1.0 (`TradeLens-0.3.1-windows-x86_64.zip`) |
 | **0.3.0** | 27/11/2026 | Song ngữ Anh/Việt (chọn ở Cài đặt, đổi ngay không cần khởi động lại); sửa đăng nhập MT5 lỗi "IPC timeout" (bản sao terminal nhận danh sách server của terminal đã vào server đó, báo lỗi bằng tiếng Việt), MT5 chạy ngầm cả lúc đăng nhập, thử lại giãn dần tới 10 phút, không bỏ lại terminal khi đăng nhập lỗi, chọn terminal có sẵn thì điền số tài khoản và server; tài khoản mới nhận quy tắc kỷ luật đang dùng, thẻ Quy tắc chọn được tài khoản, Kỷ luật hôm nay đo từng tài khoản trên số dư của nó; biểu đồ Balance & drawdown co trục theo dữ liệu; mọi dòng ở Phân tích (symbol, setup, tag, phiên, giờ, chiều, cảm xúc, lỗi) mở đúng các lệnh của nó; tìm kiếm theo symbol và ticket; cột Nhật ký ghi "Đã lưu"; màn Cài đặt hai cột cân; NSH 0.7.2. Bản 0.2.x tự cập nhật lên bản này | [Release v0.3.0](https://github.com/DEVfancybear/tradelens/releases/tag/v0.3.0): cùng bộ file như 0.1.0 (`TradeLens-0.3.0-windows-x86_64.zip`) |
@@ -34,15 +35,44 @@ Bộ cài chưa ký số nên Windows SmartScreen có thể cảnh báo (Thông 
   Ed25519 lấy từ `releases/latest/download/latest.json` của GitHub Releases (`"updater"` trong `app/nsh.json`).
   Bản chạy từ mã nguồn (`cargo run`, bản debug) chỉ kiểm tra khi bấm nút và chỉ trang phát hành, không thay exe.
 - Phát hành: tăng `version` ở `Cargo.toml` (`[workspace.package]`) **và** `app/nsh.json` cho bằng nhau, rồi đẩy tag
-  `v<version>` (vd. `v0.4.1`, không có tiền tố khác). `.github/workflows/release.yml` từ chối tag lệch phiên bản, chạy
-  `nsh package --target windows` (ra `TradeLens-<version>-windows-x86_64.zip`), `nsh update-manifest` (ra `latest.json`,
-  `latest.json.sig`) và `gh release create`. Draft và prerelease không được app đề nghị.
+  `v<version>` (vd. `v0.4.1`, không có tiền tố khác). `.github/workflows/release.yml` từ chối tag lệch phiên bản, build
+  song song job `windows` (`nsh package --target windows`, ra `TradeLens-<version>-windows-x86_64.zip` và
+  `TradeLens-setup.exe`) và job `macos` (`nsh package --target macos --arch universal`, ra `TradeLens.app` một file chạy
+  cho cả chip Apple lẫn Intel, cùng một archive dưới hai tên `TradeLens-<version>-macos-aarch64.tar.gz` và
+  `…-macos-x86_64.tar.gz` theo hai platform của updater, rồi đóng `TradeLens-macos.dmg`). Job `publish` gộp archive
+  của cả hai vào **một** `latest.json` đã ký (`nsh update-manifest`, ra `latest.json`, `latest.json.sig`), kiểm có đủ
+  `windows-x86_64`, `macos-aarch64`, `macos-x86_64`, rồi `gh release create`. Một nền tảng build hỏng thì không phát
+  hành gì. Draft và prerelease không được app đề nghị. Chạy tay (Actions › Release › Run workflow) thì build, kiểm và
+  ghi manifest nhưng không phát hành: dùng để thử bản macOS mà không cần tag.
 - Khoá ký (đã làm 26/11/2026): `nsh keygen keys/update` tạo cặp khoá; `keys/update.pub` nằm ở `"updater": { "publicKey" }`
   của `app/nsh.json`, `keys/update.secret` ở secret `TRADELENS_UPDATE_SIGNING_KEY` của repo (thư mục `keys/` không vào
   git; giữ bản sao file secret ở nơi an toàn, mất nó thì các bản sau không ký được). App nhận chỉ `latest.json` có chữ ký
   của khoá này; workflow từ chối phát hành khi thiếu secret ký.
 - Workflow đã chạy thật cho v0.1.0: trên runner Windows có Inno Setup nên `nsh package` ra cả `TradeLens-setup.exe`.
   Secret OAuth hiện có Google; chưa có `TRADELENS_MICROSOFT_CLIENT_ID` nên bản phát hành chưa đăng nhập OneDrive được.
+
+## Bản macOS (làm sớm cho v1.0)
+
+- Phát hành cùng bản Windows từ cùng tag (xem "Tự cập nhật"). Cần macOS 14 trở lên (mức tối thiểu của NSH). Người dùng
+  tải `releases/latest/download/TradeLens-macos.dmg`, kéo app vào Applications; hướng dẫn mở lần đầu ở README.
+- Kết nối MT5 trực tiếp chỉ chạy trên Windows (gói Python `MetaTrader5` không có cho macOS). Trên Mac, thẻ Kết nối MT5
+  báo "không hỗ trợ trên macOS" (`mt5.notice.not_on_macos`, `mt5_connect.blocked.not_on_macos`), chỉ sang Import báo
+  cáo MT5, và không hiện nút kiểm tra/cài đặt. Token đám mây và mật khẩu nằm trong Keychain (`Env::token_store`).
+- **Ký và notarize (chưa có chứng chỉ):** không có secret Apple thì `nsh package` ký ad hoc, workflow vẫn phát hành và
+  cảnh báo; Gatekeeper chặn lần mở đầu, người dùng phải cho phép một lần (README). Bản cập nhật tự động vẫn chạy: updater
+  chỉ đòi `codesign` chấp nhận chữ ký, chữ ký ad hoc đạt. Để Gatekeeper mở thẳng, chủ tài khoản Apple Developer Program
+  (99 USD/năm) tạo các secret của repo:
+  - `APPLE_CERTIFICATE`: chứng chỉ **Developer ID Application** kèm khoá riêng, xuất từ Keychain Access thành `.p12`,
+    lưu dạng base64 (`base64 -i certificate.p12 | pbcopy`); `APPLE_CERTIFICATE_PASSWORD`: mật khẩu của file `.p12`.
+    Có hai secret này thì workflow nhập chứng chỉ vào keychain tạm, `nsh package --sign "Developer ID Application: …"`
+    (Hardened Runtime, timestamp) và ký `.dmg`.
+  - `APPLE_ID` (Apple ID của tài khoản developer), `APPLE_TEAM_ID` (Team ID 10 ký tự, ở developer.apple.com ›
+    Membership), `APPLE_APP_PASSWORD` (mật khẩu dành riêng cho ứng dụng, tạo ở account.apple.com › Đăng nhập và bảo
+    mật). Có thêm ba secret này thì app được notarize (`scripts/notarize-macos.sh`, `xcrun notarytool`), staple, đóng
+    lại archive cập nhật từ app đã staple, rồi `.dmg` cũng được notarize và staple. Thiếu thì chỉ ký, cảnh báo, không
+    notarize.
+  - Có chứng chỉ rồi thì sửa đoạn "chưa được Apple ký" trong README.
+- Chưa kiểm trên máy Mac thật: build universal của app Rust, chạy app, tự cập nhật từ bản ad hoc sang bản sau.
 
 ## Đã làm trong v0.4: kết nối MT5 (copier chưa làm)
 

@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/DEVfancybear/tradelens/releases/latest/download/TradeLens-setup.exe">Tải cho Windows / Download for Windows</a> ·
+  <a href="https://github.com/DEVfancybear/tradelens/releases/latest/download/TradeLens-macos.dmg">Tải cho macOS / Download for macOS</a> ·
   <a href="https://github.com/DEVfancybear/tradelens/releases">Phiên bản / Releases</a> ·
   <a href="https://devfancybear.github.io/tradelens/">Trang giới thiệu / Website</a>
 </p>
@@ -89,6 +90,23 @@ chính bạn. Giao diện tiếng Việt và tiếng Anh.
 - Muốn kết nối MT5 trực tiếp thì máy cần MetaTrader 5; những thành phần còn thiếu app tự cài giúp bạn, không cần quyền
   quản trị.
 
+#### macOS
+
+- macOS 14 (Sonoma) trở lên, chạy được cả Mac chip Apple (M1 trở lên) lẫn Mac chip Intel.
+- Tải `TradeLens-macos.dmg` ở trên, mở file, kéo **TradeLens** vào thư mục **Applications**. Chạy app từ Applications
+  (không chạy thẳng trong cửa sổ của file `.dmg`), nếu không app không tự cập nhật được.
+- Bản cho Mac chưa được Apple ký và kiểm duyệt (notarize), nên lần đầu mở macOS sẽ chặn:
+  - macOS 15 (Sequoia) trở lên: mở TradeLens, khi macOS báo không xác minh được thì bấm **Xong**; vào **Cài đặt hệ
+    thống** → **Quyền riêng tư & Bảo mật**, kéo xuống dưới, bấm **Vẫn mở** cạnh dòng nói về TradeLens rồi xác nhận
+    bằng mật khẩu máy.
+  - macOS 14 (Sonoma): giữ phím Control và bấm vào TradeLens trong Applications (hoặc chuột phải), chọn **Mở**, rồi
+    **Mở** lần nữa.
+  - Hoặc trong Terminal: `xattr -dr com.apple.quarantine /Applications/TradeLens.app`, rồi mở app như thường.
+  - Chỉ cần làm một lần; các bản cập nhật sau app tự cài.
+- Kết nối MT5 trực tiếp chưa có trên Mac: gói Python `MetaTrader5` của MetaQuotes chỉ chạy trên Windows. Trên Mac,
+  xuất báo cáo trong MetaTrader 5 (**History** → **Report**) rồi dùng **Import báo cáo MT5** ở Nguồn dữ liệu. Nhập
+  tay, nhật ký, phân tích và đồng bộ đám mây chạy như trên Windows; thông tin đăng nhập được giữ trong Keychain.
+
 ---
 
 ## English
@@ -155,6 +173,22 @@ OneDrive. The interface is in English and Vietnamese.
   Settings).
 - Connecting MT5 directly needs MetaTrader 5 on the computer; the app installs whatever else is missing for you, without
   admin rights.
+
+#### macOS
+
+- macOS 14 (Sonoma) or later, on Apple silicon (M1 and later) and Intel Macs alike.
+- Download `TradeLens-macos.dmg` above, open it and drag **TradeLens** into **Applications**. Run the app from
+  Applications (not from the disk image's window), or it cannot update itself.
+- The Mac app is not signed and notarized by Apple yet, so macOS blocks it the first time:
+  - macOS 15 (Sequoia) or later: open TradeLens; when macOS says it cannot be verified, click **Done**. Go to **System
+    Settings** → **Privacy & Security**, scroll down, click **Open Anyway** next to the line about TradeLens and confirm
+    with your Mac's password.
+  - macOS 14 (Sonoma): Control-click (or right-click) TradeLens in Applications, choose **Open**, then **Open** again.
+  - Or in Terminal: `xattr -dr com.apple.quarantine /Applications/TradeLens.app`, then open the app as usual.
+  - You only do this once; the app installs later versions itself.
+- The direct MT5 connection is not available on a Mac: MetaQuotes' `MetaTrader5` Python package only runs on Windows.
+  On a Mac, export a report in MetaTrader 5 (**History** → **Report**) and use **Import MT5 report** in Data sources.
+  Manual entry, the journal, analytics and cloud sync work as on Windows; sign-ins are kept in the Keychain.
 
 ---
 

@@ -401,6 +401,10 @@ pub(crate) fn select_value_removable(
     drop_down(Caption::Hidden, label.into(), choices, value, on_change, Some(Rc::new(on_remove)))
 }
 
+/// The widest an open drop-down list grows to fit its titles, in points; a longer title wraps
+/// inside its row, which grows taller.
+const LIST_MAX_WIDTH: f32 = 360.0;
+
 /// What a drop-down's ✕ tells: the value of the choice it follows.
 type OnRemove = Rc<dyn Fn(SharedString)>;
 
@@ -420,6 +424,9 @@ fn drop_down(
         let all = choices();
         all.iter().find(|c| c.value == wanted).or(all.first()).map_or_default(|c| c.title.clone())
     };
+    // The trigger's width once laid out: the open list is at least that wide and otherwise as wide
+    // as its longest title, so "Standard (434572098)" stays on one line under a narrow trigger.
+    let trigger_width = signal(Points::ZERO);
     select()
         .items(move || listed().into_iter().map(|c| SelectItem::new(c.value, c.title)).collect::<Vec<_>>())
         .value(move || Some(value()))
@@ -431,7 +438,10 @@ fn drop_down(
         .accessibility_label(label.clone())
         .offset(px(4.0))
         .popup_style(|s| {
-            s.p_1()
+            s.w(auto())
+                .min_w(move || Length::from(trigger_width.get()))
+                .max_w(px(LIST_MAX_WIDTH))
+                .p_1()
                 .rounded(move || theme().radius)
                 .border_1()
                 .border_color(move || theme().border)
@@ -451,13 +461,15 @@ fn drop_down(
                 .items_center()
                 .gap_2()
                 .px_2()
-                .h(px(30.0))
+                .py_1()
+                .min_h(px(30.0))
                 .child(text(item.title.clone()).text_sm().flex_1())
                 .children(removal)
         })
         .trigger(
             view()
                 .cursor_pointer()
+                .on_layout(move |frame: &Bounds<Points>| trigger_width.set(frame.size.width))
                 .h(px(34.0))
                 .flex_row()
                 .items_center()

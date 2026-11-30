@@ -5,10 +5,12 @@ mod common;
 
 use std::{
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use chrono::Local;
+use nsh_core::{MountItem, NodeId};
 use nsh_testing::Headless;
 use tradelens_core::{
     DayNote, Db, Deal, DealBatch, DealEntry, DealKind, JournalEntry, Side, TradeKey,
@@ -358,6 +360,13 @@ fn a_missed_trade_is_recorded_with_its_reason() {
     assert_eq!(stored.notes, "Đợi thêm nến xác nhận");
     app.wait_for("Lệnh bỏ lỡ · 1 gần nhất / 1").expect("the table counts it");
     assert_eq!(fixture.db().search("nen xac nhan", 5).expect("searches").len(), 1, "its notes are searchable");
+
+    // Picked again in the table, it opens in the form to be edited.
+    let time = format!("role:button[{}]", tradelens_core::time::naive(stored.seen_at).format("%d/%m %H:%M"));
+    app.wait_for_within(&time, WAIT).expect("its time is a button");
+    app.press(&time).expect("the row is picked");
+    app.wait_for_within("Sửa lệnh bỏ lỡ", WAIT).expect("the form edits it");
+    app.wait_for_within("role:button[Xoá]", WAIT).expect("a stored trade can be deleted from its form");
 }
 
 #[test]
@@ -395,6 +404,52 @@ fn missed_trades_add_up_to_the_r_left_on_the_table() {
     app.wait_for("bị chặn bởi quy tắc").expect("the rule-blocked miss is counted apart");
     app.wait_for("Sợ sau lệnh thua").expect("the most frequent reason is named");
     app.wait_for("2 / 4 lần").expect("with how often it came up");
+
+    // Each tile lists the misses behind it. "+4.0R" (the blocked one) shows in the table and in the
+    // reasons card; "+3.0R" only in the table.
+    let count = |app: &Headless, text: &str| app.screen().texts().iter().filter(|t| **t == text).count();
+    let lists = |app: &mut Headless, what: &str, (won, blocked): (usize, usize)| {
+        app.wait_until(what, WAIT, |screen| {
+            let texts = screen.texts();
+            let n = |text: &str| texts.iter().filter(|t| **t == text).count();
+            n("+3.0R") == won && n("+4.0R") == blocked
+        })
+        .unwrap_or_else(|error| panic!("{what}: {error}"));
+    };
+    assert_eq!((count(&app, "+3.0R"), count(&app, "+4.0R")), (1, 2), "the table lists all four at first");
+    app.press("role:button[R bỏ lỡ]").expect("the R missed tile is a button");
+    app.wait_for_within("Đang xem: Lệnh bỏ lỡ lẽ ra thắng", WAIT).expect("the table says what it lists");
+    lists(&mut app, "only the misses that would have won", (1, 1));
+    app.wait_for_within("Lệnh bỏ lỡ · 2 / 4 lệnh", WAIT).expect("the heading counts what the table lists");
+    app.press("role:button[Bỏ lỡ đúng]").expect("the correct misses tile is a button");
+    lists(&mut app, "only the rule-blocked miss", (0, 2));
+    app.wait_for_within("Lệnh bỏ lỡ · 1 / 4 lệnh", WAIT).expect("and again for another tile");
+    app.press("role:button[Bỏ lọc theo thẻ số liệu]").expect("the ✕ clears the filter");
+    lists(&mut app, "every miss again", (1, 2));
+    app.wait_for_within("Lệnh bỏ lỡ · 4 gần nhất / 4", WAIT).expect("the heading is the latest again");
+
+    // Recording a miss drops the filter, so the trade just saved shows in the table.
+    app.press("role:button[Bỏ lỡ đúng]").expect("the correct misses tile again");
+    app.wait_for_within("Lệnh bỏ lỡ · 1 / 4 lệnh", WAIT).expect("filtered");
+    app.press("role:button[Ghi lệnh bỏ lỡ]").expect("a new miss is started");
+    app.wait_for_within("Lệnh bỏ lỡ · 4 gần nhất / 4", WAIT).expect("the filter is dropped for the new trade");
+}
+
+#[test]
+fn a_review_tile_opens_the_trades_behind_it() {
+    let fixture = Fixture::new();
+    let mut db = fixture.db();
+    seed(&mut db);
+    drop(db);
+
+    let mut app = fixture.start();
+    open_page(&mut app, "Tổng kết & xem lại", "Câu hỏi tổng kết");
+    app.wait_for_within("+$80.00", WAIT).expect("the week's net");
+    app.press("role:button[Thắng]").expect("the win tile is a button");
+    shows_text_containing(&mut app, "the trades page says what it shows", "Đang xem: Lệnh thắng · ");
+    app.wait_for_within("EURUSD", WAIT).expect("a winner is listed");
+    app.wait_for_within("GBPJPY", WAIT).expect("the other winner too");
+    assert!(!app.screen().shows("XAUUSD"), "the loser is left out");
 }
 
 // --- Tổng kết & xem lại -------------------------------------------------------------------------------
@@ -436,6 +491,56 @@ fn a_review_is_written_saved_and_found_again() {
     assert_eq!(stored.answers[0], ("3 điều làm tốt tuần này".to_owned(), "Chờ retest đúng playbook".to_owned()));
     app.wait_for("Đã lưu").expect("the form says it is saved");
     assert_eq!(fixture.db().search("retest", 5).expect("searches").len(), 1, "the review is searchable");
+}
+
+/// What the batches applied from now on did to the screen: every text they set, and the views they took off.
+#[derive(Debug, Default)]
+struct Changes {
+    texts: Vec<String>,
+    gone: Vec<NodeId>,
+}
+
+fn watch_changes(app: &mut Headless) -> Arc<Mutex<Changes>> {
+    let seen: Arc<Mutex<Changes>> = Arc::default();
+    let log = Arc::clone(&seen);
+    app.observe(move |_, batch| {
+        let mut log = log.lock().expect("lock");
+        for item in &batch.items {
+            match item {
+                MountItem::Text { text, .. } => log.texts.push(text.text.clone()),
+                MountItem::Remove { id } | MountItem::Delete { id } => log.gone.push(*id),
+                _ => {}
+            }
+        }
+    });
+    seen
+}
+
+#[test]
+fn switching_week_and_month_quickly_keeps_the_review_form_on_screen() {
+    let fixture = Fixture::new();
+    let mut app = fixture.start();
+    open_page(&mut app, "Tổng kết & xem lại", "Câu hỏi tổng kết");
+    app.wait_for_within("3 điều làm tốt tuần này", WAIT).expect("the week's questions show");
+    let save = app.screen().id("role:button[Lưu tổng kết]").expect("the form's save button");
+    let changes = watch_changes(&mut app);
+
+    // Pressed one after the other, without waiting for each period's review to be read.
+    for tab in ["Tháng", "Tuần", "Tháng", "Tuần", "Tháng"] {
+        app.press(&format!("role:button[Kỳ: {tab}]")).unwrap_or_else(|e| panic!("the {tab} tab: {e}"));
+    }
+    app.wait_for_within("Kết quả so với mục tiêu tháng", WAIT).expect("the month's questions show");
+
+    let changes = changes.lock().expect("lock");
+    assert!(
+        !changes.texts.iter().any(|t| t == "Đang tải…"),
+        "the form never gives way to a loading line between periods: {:?}",
+        changes.texts
+    );
+    assert!(!changes.gone.contains(&save), "the form is kept and follows the period, not made again");
+    drop(changes);
+    assert_eq!(app.screen().id("role:button[Lưu tổng kết]").ok(), Some(save), "the same save button");
+    assert!(!app.screen().shows("3 điều làm tốt tuần này"), "the week's questions are gone");
 }
 
 #[test]
@@ -582,7 +687,8 @@ fn a_notion_export_is_previewed_then_imported_with_no_column_mapping() {
     assert!(!app.screen().shows("Cột Notion"), "there is no mapping table to fill in");
 
     app.press(&format!("role:button[Nhập {rows} lệnh]")).expect("the one import button");
-    app.wait_for(&format!("Đã nhập {rows} lệnh mới · 0 cập nhật · 0 không đổi")).expect("the summary shows");
+    app.wait_for_within(&format!("Đã nhập {rows} lệnh mới · 0 cập nhật · 0 không đổi"), WAIT)
+        .expect("the summary shows");
     shows_text_containing(&mut app, "the created properties", "Thuộc tính đã tạo: ");
 
     let db = fixture.db();
@@ -606,7 +712,7 @@ fn a_notion_export_can_go_to_an_mt5_account() {
     open_page(&mut app, "Nguồn dữ liệu", "Nhật ký import");
     app.on_pick_paths(vec![file]).expect("answers the dialog");
     app.press("label:Kéo thả file ZIP hoặc CSV của Notion vào đây").expect("the drop zone opens the dialog");
-    app.wait_for("Nhập vào tài khoản").expect("the account choice shows");
+    app.wait_for_within("Nhập vào tài khoản", WAIT).expect("the account choice shows");
     // The choice lists the accounts the page has read; opened before that read lands (a loaded
     // machine), it holds only the Notion journal. Close it and open it again until the account shows.
     let option = format!("text:{}", account.title());
@@ -621,7 +727,8 @@ fn a_notion_export_can_go_to_an_mt5_account() {
     }
     app.press(&option).expect("the MT5 account is chosen");
     app.press(&format!("role:button[Nhập {rows} lệnh]")).expect("the import button");
-    app.wait_for(&format!("Đã nhập {rows} lệnh mới · 0 cập nhật · 0 không đổi")).expect("the summary shows");
+    app.wait_for_within(&format!("Đã nhập {rows} lệnh mới · 0 cập nhật · 0 không đổi"), WAIT)
+        .expect("the summary shows");
     let after = fixture.db();
     let accounts = after.accounts().expect("accounts read");
     assert_eq!(accounts.len(), 1, "no Notion account was made: {accounts:?}");

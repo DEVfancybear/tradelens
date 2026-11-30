@@ -1,11 +1,14 @@
 name: Release
 
-# A tag `vX.Y.Z` publishes TradeLens X.Y.Z: the Windows package `nsh package` makes, the archive the
-# app updates itself from, and the signed manifest `latest.json` the installed apps check
-# (`releases/latest/download/latest.json`, see the "Tự cập nhật" note in docs/roadmap.md).
+# A tag `vX.Y.Z` publishes TradeLens X.Y.Z for Windows and macOS: what `nsh package` makes on each, the
+# archives the apps update themselves from, and one signed manifest `latest.json` listing them all,
+# which the installed apps check (`releases/latest/download/latest.json`, see the "Tự cập nhật" note in
+# docs/roadmap.md). Run by hand (Actions › Release › Run workflow) it builds and checks both platforms
+# and writes the manifest, but publishes nothing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,7 +19,27 @@ env:
   NSH_VERSION: v0.7.2
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag is the version in Cargo.toml and nsh.json
+        shell: pwsh
+        run: |
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $nsh = (Get-Content app/nsh.json -Raw | ConvertFrom-Json).version
+          Write-Host "ref ${{ github.ref }}, Cargo.toml $cargo, nsh.json $nsh"
+          if ($nsh -ne $cargo) {
+            Write-Error "Cargo.toml ([workspace.package] version) and app/nsh.json (version) must agree."
+            exit 1
+          }
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$cargo") {
+            Write-Error "The tag must be v<version>, the version in Cargo.toml and app/nsh.json."
+            exit 1
+          }
+
   windows:
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -24,18 +47,6 @@ jobs:
         with:
           toolchain: "1.100.0"
       - uses: Swatinem/rust-cache@v2
-
-      - name: The tag is the version in Cargo.toml and nsh.json
-        shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}"
-          $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-          $nsh = (Get-Content app/nsh.json -Raw | ConvertFrom-Json).version
-          Write-Host "tag $tag, Cargo.toml $cargo, nsh.json $nsh"
-          if ($tag -ne "v$cargo" -or $nsh -ne $cargo) {
-            Write-Error "The tag must be v<version> and Cargo.toml ([workspace.package] version) and app/nsh.json (version) must agree."
-            exit 1
-          }
 
       - name: Tests before publishing
         run: cargo test --workspace
@@ -67,9 +78,198 @@ jobs:
           TRADELENS_GOOGLE_CLIENT_SECRET: ${{ secrets.TRADELENS_GOOGLE_CLIENT_SECRET }}
           TRADELENS_MICROSOFT_CLIENT_ID: ${{ secrets.TRADELENS_MICROSOFT_CLIENT_ID }}
         run: |
-          nsh --version
           nsh package --target windows --out ../dist
           Get-ChildItem ../dist
+          if (-not (Get-ChildItem ../dist -Filter 'TradeLens-*-windows-*.zip')) {
+            Write-Error "nsh package wrote no update archive: is `"updater`" in app/nsh.json?"
+            exit 1
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          # The update archive, and the installer when the runner has Inno Setup (it has so far).
+          path: |
+            dist/TradeLens-*-windows-*.zip
+            dist/TradeLens-setup.exe
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+          # One universal app for Apple silicon and Intel Macs: a runner built for each.
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests before publishing
+        run: cargo test --workspace
+
+      - name: Install the NSH CLI
+        # The installer reads NSH_VERSION (env above) and links `nsh` into ~/.local/bin.
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: The NSH CLI is the pinned version
+        run: |
+          version="$(nsh --version)"
+          echo "$version"
+          case "$version" in
+            *"${NSH_VERSION#v}"*) ;;
+            *) echo "::error::nsh --version says $version, expected $NSH_VERSION"; exit 1 ;;
+          esac
+
+      - name: Import the Developer ID certificate
+        id: certificate
+        env:
+          # A "Developer ID Application" certificate with its private key, exported from Keychain
+          # Access as a .p12 and stored base64 (`base64 -i certificate.p12 | pbcopy`), and its password.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "::warning title=macOS app not signed::APPLE_CERTIFICATE is not set: the app is signed ad hoc and Gatekeeper asks users to allow it the first time (README, macOS)."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/tradelens-signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          rm "$RUNNER_TEMP/certificate.p12"
+          # Lets codesign use the key without a prompt (errSecInternalComponent otherwise).
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046 # the keychains already searched, one word each
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" \
+            | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -n 1)"
+          if [ -z "$identity" ]; then
+            echo "::error::APPLE_CERTIFICATE holds no \"Developer ID Application\" identity (security find-identity -v -p codesigning)."
+            exit 1
+          fi
+          echo "Signing as $identity"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+
+      - name: Package (nsh package)
+        working-directory: app
+        env:
+          TRADELENS_GOOGLE_CLIENT_ID: ${{ secrets.TRADELENS_GOOGLE_CLIENT_ID }}
+          TRADELENS_GOOGLE_CLIENT_SECRET: ${{ secrets.TRADELENS_GOOGLE_CLIENT_SECRET }}
+          TRADELENS_MICROSOFT_CLIENT_ID: ${{ secrets.TRADELENS_MICROSOFT_CLIENT_ID }}
+          IDENTITY: ${{ steps.certificate.outputs.identity }}
+        # `--arch universal` writes TradeLens.app and the same update archive twice, once per updater
+        # platform: TradeLens-<version>-macos-aarch64.tar.gz and -macos-x86_64.tar.gz. With an identity,
+        # nsh signs with Hardened Runtime and a secure timestamp, as notarization requires.
+        run: |
+          set -- package --target macos --arch universal --out ../dist
+          if [ -n "$IDENTITY" ]; then set -- "$@" --sign "$IDENTITY"; fi
+          nsh "$@"
+          ls -la ../dist
+          ls ../dist/TradeLens-*-macos-*.tar.gz > /dev/null \
+            || { echo "::error::nsh package wrote no update archive: is \"updater\" in app/nsh.json?"; exit 1; }
+
+      - name: Notarize the app
+        id: notarize
+        working-directory: dist
+        env:
+          IDENTITY: ${{ steps.certificate.outputs.identity }}
+          # The Apple ID of the developer account, its team, and an app-specific password for it
+          # (account.apple.com › Sign-In and Security › App-Specific Passwords).
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "$IDENTITY" ]; then exit 0; fi
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_PASSWORD" ]; then
+            echo "::warning title=macOS app not notarized::APPLE_ID, APPLE_TEAM_ID or APPLE_APP_PASSWORD is not set: the app is signed but not notarized, and Gatekeeper still asks users to allow it."
+            exit 0
+          fi
+          ditto -c -k --keepParent TradeLens.app "$RUNNER_TEMP/TradeLens-notarize.zip"
+          ../scripts/notarize-macos.sh "$RUNNER_TEMP/TradeLens-notarize.zip"
+          xcrun stapler staple TradeLens.app
+          spctl --assess --type execute --verbose TradeLens.app
+          # The update archives hold the app as packaged: archive the stapled app again under their names.
+          for archive in TradeLens-*-macos-*.tar.gz; do
+            COPYFILE_DISABLE=1 tar -czf "$archive" TradeLens.app
+          done
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+
+      - name: Disk image
+        working-directory: dist
+        env:
+          IDENTITY: ${{ steps.certificate.outputs.identity }}
+          NOTARIZED: ${{ steps.notarize.outputs.notarized }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        # What Mac users download: the app beside a link to Applications, to drag it there. A fixed
+        # name, so the README links to releases/latest/download/TradeLens-macos.dmg.
+        run: |
+          stage="$RUNNER_TEMP/dmg"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          ditto TradeLens.app "$stage/TradeLens.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname TradeLens -srcfolder "$stage" -fs HFS+ -format UDZO -ov TradeLens-macos.dmg
+          if [ -n "$IDENTITY" ]; then
+            codesign --sign "$IDENTITY" --timestamp TradeLens-macos.dmg
+          fi
+          if [ "$NOTARIZED" = true ]; then
+            ../scripts/notarize-macos.sh TradeLens-macos.dmg
+            xcrun stapler staple TradeLens-macos.dmg
+          fi
+          ls -la
+
+      - name: Remove the signing keychain
+        if: always() && steps.certificate.outputs.keychain != ''
+        env:
+          KEYCHAIN: ${{ steps.certificate.outputs.keychain }}
+        run: security delete-keychain "$KEYCHAIN"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: |
+            dist/TradeLens-*-macos-*.tar.gz
+            dist/TradeLens-macos.dmg
+          if-no-files-found: error
+
+  publish:
+    needs: [windows, macos]
+    runs-on: windows-latest
+    steps:
+      # For `--entry ../app`: the manifest's id, version and public key come from app/nsh.json.
+      - uses: actions/checkout@v7
+
+      - name: Install the NSH CLI
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: The NSH CLI is the pinned version
+        shell: pwsh
+        run: |
+          $version = nsh --version
+          Write-Host $version
+          if ($version -notmatch [regex]::Escape($env:NSH_VERSION.TrimStart('v'))) {
+            Write-Error "nsh --version says $version, expected $env:NSH_VERSION"
+            exit 1
+          }
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
 
       - name: Write the update manifest (nsh update-manifest)
         shell: pwsh
@@ -80,33 +280,44 @@ jobs:
           # which apps refuse once nsh.json has a key.
           UPDATE_SIGNING_KEY: ${{ secrets.TRADELENS_UPDATE_SIGNING_KEY }}
         run: |
+          Get-ChildItem
+          # One manifest for every platform: windows-x86_64, macos-aarch64 and macos-x86_64.
           # @(...): with one archive Get-ChildItem gives a string, and @archives would then pass it
           # character by character.
-          $archives = @(Get-ChildItem -Filter 'TradeLens-*-windows-*.zip' | ForEach-Object { $_.Name })
-          if (-not $archives) { Write-Error "nsh package wrote no update archive: is `"updater`" in app/nsh.json?"; exit 1 }
+          $archives = @(Get-ChildItem -Filter 'TradeLens-*-windows-*.zip') + @(Get-ChildItem -Filter 'TradeLens-*-macos-*.tar.gz') |
+            ForEach-Object { $_.Name }
+          $archives = @($archives)
+          foreach ($platform in 'windows-', 'macos-aarch64', 'macos-x86_64') {
+            if (-not ($archives -match [regex]::Escape($platform))) {
+              Write-Error "No $platform update archive among: $($archives -join ', ')"
+              exit 1
+            }
+          }
           "TradeLens ${{ github.ref_name }}" | Out-File -FilePath notes.md -Encoding utf8
-          if ($env:UPDATE_SIGNING_KEY) {
-            $key = Join-Path $env:RUNNER_TEMP 'update.secret'
-            [IO.File]::WriteAllText($key, $env:UPDATE_SIGNING_KEY)
-            # `--entry`: the id, version and public key come from the app's nsh.json, not from dist.
-            nsh update-manifest @archives --entry ../app --notes notes.md --key $key
-            Remove-Item $key
-          } else {
+          if (-not $env:UPDATE_SIGNING_KEY) {
             # An unsigned manifest is refused by every app whose nsh.json has a publicKey, and leaves
             # those without one open to whoever can publish a release: never publish one.
             Write-Error "TRADELENS_UPDATE_SIGNING_KEY is not set: refusing to publish an unsigned latest.json (docs/roadmap.md, Tự cập nhật)."
             exit 1
           }
-          Get-ChildItem
+          $key = Join-Path $env:RUNNER_TEMP 'update.secret'
+          [IO.File]::WriteAllText($key, $env:UPDATE_SIGNING_KEY)
+          # `--entry`: the id, version and public key come from the app's nsh.json, not from dist.
+          nsh update-manifest @archives --entry ../app --notes notes.md --key $key
+          Remove-Item $key
+          Get-Content latest.json
 
       - name: Publish the GitHub release
+        if: github.ref_type == 'tag'
         shell: pwsh
         working-directory: dist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $files = @(Get-ChildItem -Filter 'TradeLens-*-windows-*.zip' | ForEach-Object { $_.Name })
+          $files += @(Get-ChildItem -Filter 'TradeLens-*-macos-*.tar.gz' | ForEach-Object { $_.Name })
           $files += 'latest.json'
           if (Test-Path latest.json.sig) { $files += 'latest.json.sig' }
           if (Test-Path TradeLens-setup.exe) { $files += 'TradeLens-setup.exe' }
+          $files += 'TradeLens-macos.dmg'
           gh release create "${{ github.ref_name }}" @files --title "TradeLens ${{ github.ref_name }}" --generate-notes

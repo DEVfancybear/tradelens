@@ -110,12 +110,33 @@ struct Saved {
     /// The installed `terminal64.exe` the account's portable copy was made from.
     #[serde(default)]
     terminal: PathBuf,
+    /// The trader signed out of it: it stays offered in the Terminal MT5 select (with its password,
+    /// when one is kept) but does not connect by itself at the next start.
+    #[serde(default)]
+    signed_out: bool,
 }
 
 impl Saved {
     fn account(&self) -> AccountRef {
         AccountRef::new(&self.login, &self.server)
     }
+
+    /// `live` as the setting keeps it while signed in to.
+    fn of(live: &Live) -> Self {
+        Self {
+            login: live.account.login.clone(),
+            server: live.account.server.clone(),
+            terminal: live.terminal.clone(),
+            signed_out: false,
+        }
+    }
+}
+
+/// A password kept for an account, and how: what choosing the account puts in the sign-in form.
+#[derive(Debug, Clone)]
+pub(crate) struct KeptPassword {
+    pub(crate) password: Password,
+    pub(crate) choice: PasswordChoice,
 }
 
 /// What the machine has for the connection.
@@ -174,6 +195,18 @@ pub(crate) enum Status {
     Stopped,
 }
 
+/// What the trader last did with an account of the connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Session {
+    /// Signed in to: connected, or on its way, with a card.
+    SignedIn,
+    /// Signed out of ("Đăng xuất"): its link is stopped and no card shows it, but it stays kept
+    /// (offered in the Terminal MT5 select) until it is signed in to again or forgotten.
+    SignedOut,
+    /// Forgotten (the select's ✕): it goes once its link has stopped.
+    Removing,
+}
+
 /// An account of the connection.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Live {
@@ -182,8 +215,7 @@ pub(crate) struct Live {
     terminal: PathBuf,
     /// Kept in the settings and the credential store (after its first login).
     saved: bool,
-    /// The trader forgot it: it goes once its link has stopped.
-    removing: bool,
+    session: Session,
     /// The link this account listens to: what an older link of the account still says is ignored.
     link_id: Option<u64>,
     /// Its terminal is being made ready (or an older link is being stopped): a second start waits.
@@ -207,7 +239,7 @@ impl Live {
             account,
             terminal,
             saved: false,
-            removing: false,
+            session: Session::SignedIn,
             link_id: None,
             starting: false,
             status: Status::Preparing,
@@ -217,6 +249,21 @@ impl Live {
             seen: BTreeSet::new(),
             polled_at: None,
         }
+    }
+
+    /// The trader forgot it: it goes once its link has stopped.
+    fn removing(&self) -> bool {
+        self.session == Session::Removing
+    }
+
+    /// The trader signed out of it: kept, but neither connected nor shown with a card.
+    fn signed_out(&self) -> bool {
+        self.session == Session::SignedOut
+    }
+
+    /// The trader signed in to it: connected, or on its way, with a card.
+    fn is_signed_in(&self) -> bool {
+        self.session == Session::SignedIn
     }
 
     /// `Exness Demo (52012345)`, or the login and the server before the first login.
@@ -269,6 +316,12 @@ impl State {
             .iter()
             .filter(|live| live.account_id == Some(account_id) && live.status == Status::Connected)
             .find_map(|live| live.positions.iter().find(|p| p.ticket == ticket).map(|p| (live, p)))
+    }
+
+    /// The accounts signed in to (connected or on their way), each shown with a card; not those the
+    /// trader signed out of.
+    pub(crate) fn signed_in(&self) -> impl Iterator<Item = &Live> {
+        self.accounts.iter().filter(|live| !live.signed_out())
     }
 
     /// How many accounts are connected.
@@ -437,6 +490,8 @@ impl Notice {
     /// The words for the trader; call it on the UI thread.
     pub(crate) fn text(&self) -> String {
         match self {
+            // On a Mac it says what to use instead: MT5's own report, imported.
+            Self::NotWindows if cfg!(target_os = "macos") => t!("mt5.notice.not_on_macos"),
             Self::NotWindows => t!("mt5.notice.not_windows"),
             Self::CheckingMachine => t!("mt5.notice.checking_machine"),
             Self::NoPython => t!("mt5.notice.no_python", version = runtime::VERSION),
@@ -656,7 +711,7 @@ pub(crate) fn kept_copies(state: &State, files: &Path) -> Vec<(AccountRef, PathB
     state
         .accounts
         .iter()
-        .filter(|live| live.saved && !live.removing)
+        .filter(|live| live.saved && !live.removing())
         .map(|live| (live.account.clone(), install::copy_folder(&root, &live.account).join(install::TERMINAL_EXE)))
         .filter(|(_, copy)| seen.insert(compared(copy)))
         .collect()
@@ -840,9 +895,16 @@ impl Mt5 {
                     state.loaded = true;
                     state.accounts = saved
                         .iter()
-                        .map(|saved| Live { saved: true, ..Live::new(saved.account(), saved.terminal.clone()) })
+                        .map(|saved| Live {
+                            saved: true,
+                            session: if saved.signed_out { Session::SignedOut } else { Session::SignedIn },
+                            status: if saved.signed_out { Status::Stopped } else { Status::Preparing },
+                            ..Live::new(saved.account(), saved.terminal.clone())
+                        })
                         .collect();
                 });
+                // An account signed out of stays offered, but only a sign-in connects it again.
+                let saved: Vec<Saved> = saved.into_iter().filter(|saved| !saved.signed_out).collect();
                 // Looking at the machine starts programs (each Python candidate): only when an account
                 // is kept, else when the connection's card is first shown ([`Mt5::look_once`]).
                 if !saved.is_empty() {
@@ -977,7 +1039,9 @@ impl Mt5 {
             match state.live_mut(&account) {
                 Some(live) => {
                     live.terminal.clone_from(&terminal);
-                    live.removing = false;
+                    if live.removing() {
+                        live.session = Session::SignedIn;
+                    }
                 }
                 None => state.accounts.push(Live::new(account.clone(), terminal.clone())),
             }
@@ -1017,6 +1081,9 @@ impl Mt5 {
         self.state.update(|state| {
             if let Some(live) = state.live_mut(&account) {
                 live.link_id = Some(id);
+                if live.signed_out() {
+                    live.session = Session::SignedIn;
+                }
                 live.starting = true;
                 live.status = Status::Preparing;
                 live.seen.clear();
@@ -1039,10 +1106,22 @@ impl Mt5 {
                 })
                 .await
                 .unwrap_or_else(|error| Err(Notice::PrepareStopped(error.to_string())));
-                // The trader may have forgotten the account, or started it again, meanwhile.
-                let current = self.state.with_untracked(|state| state.of_link(id).is_some_and(|live| !live.removing));
+                // The trader may have forgotten the account, signed out of it, or started it again,
+                // meanwhile.
+                let (current, forgotten) = self.state.with_untracked(|state| {
+                    (state.of_link(id).is_some_and(Live::is_signed_in), state.live(&account).is_none())
+                });
                 if !current {
                     self.pending.with(|Pending { by_link: pending, .. }| pending.remove(&id));
+                    self.state.update(|state| {
+                        if let Some(live) = state.of_link_mut(id) {
+                            live.starting = false;
+                        }
+                    });
+                    // `forget` leaves a terminal being made ready alone: the copy just made goes now.
+                    if forgotten {
+                        self.remove_copy(&account, None);
+                    }
                     return;
                 }
                 match prepared {
@@ -1095,12 +1174,8 @@ impl Mt5 {
             state
                 .accounts
                 .iter()
-                .filter(|live| live.saved && !live.starting && !live.removing)
-                .map(|live| Saved {
-                    login: live.account.login.clone(),
-                    server: live.account.server.clone(),
-                    terminal: live.terminal.clone(),
-                })
+                .filter(|live| live.saved && !live.starting && live.is_signed_in())
+                .map(Saved::of)
                 .collect()
         });
         if !kept.is_empty() {
@@ -1111,32 +1186,39 @@ impl Mt5 {
 
     /// Logs in to `account` again with the password kept for it.
     pub(crate) fn reconnect(self, account: &AccountRef) {
-        let saved = self.state.with_untracked(|state| {
-            state.live(account).map(|live| Saved {
-                login: live.account.login.clone(),
-                server: live.account.server.clone(),
-                terminal: live.terminal.clone(),
-            })
-        });
+        let saved = self.state.with_untracked(|state| state.live(account).map(Saved::of));
         if let Some(saved) = saved {
             self.connect_saved(vec![saved]);
         }
     }
 
-    /// Forgets `account`: stops it, removes it from the settings and its password from the
-    /// credential store; its portable terminal is removed once the link has stopped.
+    /// Forgets `account` (the ✕ of its row in the Terminal MT5 select): stops it, removes it from the
+    /// settings and its password from the credential store; its portable terminal is removed once
+    /// the link has stopped.
     pub(crate) fn forget(self, account: &AccountRef) {
-        let had_link = self.link(account).is_some();
+        let (signed_out, starting) = self.state.with_untracked(|state| {
+            state.live(account).map_or((false, false), |live| (live.signed_out(), live.starting))
+        });
+        // The link of an account signed out of is stopping already: nothing waits for it to say so.
+        let running = !signed_out && self.link(account).is_some();
         self.pending.with(|Pending { this_run: run, .. }| run.remove(account));
         self.state.update(|state| {
             if let Some(live) = state.live_mut(account) {
-                live.removing = true;
+                live.session = Session::Removing;
             }
-            if !had_link {
+            if !running {
                 state.accounts.retain(|live| live.account != *account);
             }
         });
-        self.stop_link(account);
+        if running {
+            self.stop_link(account);
+        } else {
+            let stopping = self.links.with(|links| links.lock().expect("lock poisoned").remove(account));
+            // A terminal still being made ready is removed by `start` once it is ready.
+            if !starting {
+                self.remove_copy(account, stopping);
+            }
+        }
         let wanted = account.clone();
         let env = self.state.with_untracked(|state| state.env.clone());
         self.write.run(
@@ -1154,12 +1236,82 @@ impl Mt5 {
         );
     }
 
+    /// Signs out of `account` ("Đăng xuất"): stops its link and takes its card off, but keeps the
+    /// account and the password kept for it, so that the Terminal MT5 select still offers it and
+    /// choosing it fills the sign-in form again; it no longer connects by itself at the next start.
+    /// An account not kept yet (its first login has not succeeded) is forgotten instead.
+    pub(crate) fn sign_out(self, account: &AccountRef) {
+        let Some(link_id) = self.state.with_untracked(|state| {
+            state.live(account).filter(|live| live.saved && !live.removing()).map(|live| live.link_id)
+        }) else {
+            return self.forget(account);
+        };
+        // A late login of the link signed out of keeps nothing.
+        if let Some(id) = link_id {
+            self.pending.with(|Pending { by_link: pending, .. }| pending.remove(&id));
+        }
+        self.state.update(|state| {
+            if let Some(live) = state.live_mut(account) {
+                live.session = Session::SignedOut;
+                live.status = Status::Stopped;
+                live.positions.clear();
+            }
+        });
+        // Stopped but left in place: a sign-in again waits for it to end (`start`).
+        if let Some(link) = self.link(account) {
+            link.stop();
+        }
+        let wanted = account.clone();
+        self.write.run(
+            move |db: &mut Db| {
+                change_saved(db, |saved| {
+                    for kept in saved.iter_mut().filter(|kept| kept.account() == wanted) {
+                        kept.signed_out = true;
+                    }
+                })
+            },
+            move |result| {
+                if let Err(error) = result.map_err(Notice::Words).and_then(|changed| changed) {
+                    self.state.update(|state| state.error = Some(error));
+                }
+            },
+        );
+    }
+
+    /// The password kept for `account`: the one typed for this run (the credential store holds none
+    /// then), else the credential store's. `done` is told on the UI thread, `None` when neither holds
+    /// one; a credential store that cannot be read says why on the form.
+    pub(crate) fn kept_password(self, account: &AccountRef, done: impl FnOnce(Option<KeptPassword>) + 'static) {
+        let this_run = self.pending.with(|Pending { this_run: run, .. }| run.get(account).cloned());
+        if let Some(password) = this_run {
+            return done(Some(KeptPassword { password, choice: PasswordChoice::ThisRunOnly }));
+        }
+        let Some(env) = self.state.with_untracked(|state| state.env.clone()) else { return done(None) };
+        let name = secret_name(account);
+        self.owner.run(move || {
+            spawn(async move {
+                let loaded = blocking(move || env.load_secret(&name)).await;
+                let found = match loaded.map_err(|error| error.to_string()).and_then(|loaded| loaded) {
+                    Ok(found) => found,
+                    Err(error) => {
+                        self.state.update(|state| state.error = Some(Notice::Words(error)));
+                        None
+                    }
+                };
+                done(found.map(|password| KeptPassword {
+                    password: Password::new(password),
+                    choice: PasswordChoice::Remember,
+                }));
+            });
+        });
+    }
+
     /// Keeps `account` in the settings after a login, and its password in the credential store, or
     /// none there when the trader chose not to keep it.
     fn keep(self, account: &AccountRef, keep: Keep) {
         let Some(live) = self.state.with_untracked(|state| state.live(account).cloned()) else { return };
         let Some(env) = self.state.with_untracked(|state| state.env.clone()) else { return };
-        let kept = Saved { login: live.account.login, server: live.account.server, terminal: live.terminal };
+        let kept = Saved::of(&live);
         let wanted = account.clone();
         self.write.run(
             move |db: &mut Db| {
@@ -1199,6 +1351,10 @@ impl Mt5 {
     /// What link `id` says of itself; nothing when it is not the account's current link.
     fn on_state(self, id: u64, state: LinkState) {
         let Some(live) = self.state.with_untracked(|s| s.of_link(id).cloned()) else { return };
+        // A link signed out of only has its end left to say.
+        if live.signed_out() && !matches!(state, LinkState::Stopped) {
+            return;
+        }
         let account = &live.account;
         let set = |status: Status| {
             self.state.update(|s| {
@@ -1249,9 +1405,9 @@ impl Mt5 {
                 }
             }
             LinkState::Stopped => {
-                if live.removing {
+                if live.removing() {
                     self.state.update(|s| s.accounts.retain(|live| live.link_id != Some(id)));
-                    self.remove_copy(account);
+                    self.remove_copy(account, None);
                 } else {
                     set(Status::Stopped);
                 }
@@ -1274,12 +1430,20 @@ impl Mt5 {
         });
     }
 
-    fn remove_copy(self, account: &AccountRef) {
+    /// Removes the portable terminal of `account`, once `stopping` (a link stopped already, whose
+    /// end nobody waits for otherwise) has ended.
+    fn remove_copy(self, account: &AccountRef, stopping: Option<Arc<Link>>) {
         let Some(folder) = folder() else { return };
         let account = account.clone();
         self.owner.run(move || {
             spawn(async move {
-                let removed = blocking(move || install::remove_copy(&folder.join(COPIES_DIR), &account)).await;
+                let removed = blocking(move || {
+                    if let Some(link) = stopping {
+                        link.stop_and_wait();
+                    }
+                    install::remove_copy(&folder.join(COPIES_DIR), &account)
+                })
+                .await;
                 if let Ok(Err(error)) = removed {
                     log::warn!("mt5: the portable terminal could not be removed: {error}");
                 }
@@ -1292,7 +1456,7 @@ impl Mt5 {
     fn on_poll(self, polled: Polled) {
         let Polled { link, account_id, info, positions, first } = polled;
         let Some(live) = self.state.with_untracked(|s| s.of_link(link).cloned()) else { return };
-        if live.removing {
+        if live.removing() || live.signed_out() {
             return;
         }
         let opened: Vec<Position> = if first {
@@ -1555,7 +1719,7 @@ mod tests {
                 kept("434572098", "exness-mt5trial7"),
                 // Still signing in for the first time: not kept yet.
                 Live::new(AccountRef::new("555", "Demo"), PathBuf::from(r"C:\MT5\terminal64.exe")),
-                Live { removing: true, ..kept("777", "Demo") },
+                Live { session: Session::Removing, ..kept("777", "Demo") },
             ],
             ..State::default()
         };
@@ -1571,6 +1735,30 @@ mod tests {
             ]
         );
         assert!(offered.iter().all(|(_, copy)| is_copy_in(copy, files)), "each one is a copy, never a source");
+    }
+
+    #[test]
+    fn an_account_signed_out_of_stays_offered_without_a_card() {
+        let files = Path::new("/data/mt5");
+        let account = |login: &str, session: Session| Live {
+            saved: true,
+            session,
+            ..Live::new(AccountRef::new(login, "Demo"), PathBuf::from("/MT5/terminal64.exe"))
+        };
+        let state = State {
+            accounts: vec![account("1", Session::SignedIn), account("2", Session::SignedOut)],
+            ..State::default()
+        };
+        let offered: Vec<String> = kept_copies(&state, files).iter().map(|(account, _)| account.to_string()).collect();
+        assert_eq!(offered, ["1@Demo", "2@Demo"], "signing out keeps the account in the select");
+        let cards: Vec<&str> = state.signed_in().map(|live| live.account.login.as_str()).collect();
+        assert_eq!(cards, ["1"], "only the account signed in to has a card");
+
+        // What the setting keeps: written before this flag, an account reads back as signed in to.
+        let old: Vec<Saved> =
+            serde_json::from_str(r#"[{"login":"1","server":"Demo","terminal":"/MT5/terminal64.exe"}]"#)
+                .expect("an older setting reads");
+        assert!(!old[0].signed_out, "an older setting's account connects at the start");
     }
 
     #[test]
@@ -1590,6 +1778,19 @@ mod tests {
             assert_eq!(setup.missing(), Some(Notice::NotWindows));
         }
         assert_eq!(Setup { demo: true, ..Setup::default() }.missing(), None, "the demo needs nothing");
+    }
+
+    #[test]
+    fn a_mac_is_told_the_connection_is_not_supported_and_what_to_use_instead() {
+        let say = |lang| crate::i18n::with_text(lang, || Notice::NotWindows.text());
+        let (vi, en) = (say(crate::i18n::Lang::Vi), say(crate::i18n::Lang::En));
+        if cfg!(target_os = "macos") {
+            assert!(vi.contains("không hỗ trợ trên macOS") && vi.contains("Import báo cáo MT5"), "{vi}");
+            assert!(en.contains("not supported on macOS") && en.contains("Import MT5 report"), "{en}");
+        } else {
+            assert!(vi.contains("chỉ chạy trên Windows"), "{vi}");
+            assert!(en.contains("only runs on Windows"), "{en}");
+        }
     }
 
     #[test]
@@ -1799,9 +2000,94 @@ mod tests {
         }
     }
 
+    /// `forget` on the real engine, in the demo, pressed while the account's terminal is still
+    /// being made ready.
+    mod forgetting_while_starting {
+        use nsh_core::Size;
+        use nsh_engine::{EngineConfig, Root};
+        use nsh_testing::Headless;
+
+        use super::*;
+        use crate::ui::controls::{Variant, action, provide_root_owner};
+
+        const WAIT: Duration = Duration::from_secs(30);
+
+        fn account() -> AccountRef {
+            AccountRef::new("52012345", "Thử-Quên-Khi-Đang-Chuẩn-Bị")
+        }
+
+        /// The connection's state in words, and a button that signs in then forgets at once, while
+        /// the terminal is being made ready.
+        #[component]
+        fn ForgetWhileStarting() -> impl IntoElement {
+            crate::ui::theme::install();
+            crate::i18n::install();
+            store::provide();
+            provide_root_owner();
+            provide();
+            let mt5 = mt5();
+            // Whether the account was still being made ready when it was forgotten (a panic in the
+            // press would be swallowed by the engine: the test reads this instead).
+            let starting = signal(None::<bool>);
+            crate::i18n::translated(move || {
+                view()
+                    .gap_2()
+                    .child(text(move || {
+                        mt5.state.with(|state| {
+                            format!(
+                                "loaded: {} | demo: {} | accounts: {} | starting when forgotten: {:?}",
+                                state.loaded,
+                                state.setup.demo,
+                                state.accounts.len(),
+                                starting.get()
+                            )
+                        })
+                    }))
+                    .child(action("Đăng nhập rồi quên", Variant::Primary, move || {
+                        let account = account();
+                        let terminal = PathBuf::from("terminal64.exe");
+                        mt5.sign_in(account.clone(), terminal, "mật-khẩu", PasswordChoice::ThisRunOnly);
+                        starting.set(Some(
+                            mt5.state.with_untracked(|state| state.live(&account).is_some_and(|live| live.starting)),
+                        ));
+                        mt5.forget(&account);
+                    }))
+            })
+        }
+
+        #[test]
+        fn a_terminal_forgotten_while_it_was_made_ready_is_removed_once_ready() {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let mut db = Db::open(dir.path().join(store::DB_FILE)).expect("the database opens");
+            db.set_setting(MODE_SETTING, "memory").expect("the demo is chosen");
+            drop(db);
+            // What `prepare` copies outside the demo, made by hand: the demo makes no copy.
+            let copy = install::copy_folder(&dir.path().join("mt5").join(COPIES_DIR), &account());
+            std::fs::create_dir_all(&copy).expect("the copy's folder is made");
+            std::fs::write(copy.join("terminal64.exe"), b"MZ").expect("the copy's program is written");
+            let config = EngineConfig {
+                viewport: Size::new(px(900.0), px(400.0)),
+                data_dir: Some(dir.path().to_path_buf()),
+                ..EngineConfig::new(Root::of::<ForgetWhileStarting>())
+            };
+            let mut app = Headless::start(config).expect("the engine starts");
+            app.wait_for_within("text:/loaded: true \\| demo: true/", WAIT).expect("the settings are read");
+            app.press("role:button[Đăng nhập rồi quên]").expect("the button");
+            app.wait_for_within("text:/accounts: 0 \\| starting when forgotten: Some\\(true\\)$/", WAIT)
+                .expect("the account is forgotten while its terminal is being made ready");
+            app.wait_until("the copy being removed", WAIT, |_| !copy.exists())
+                .expect("the copy made while forgetting is removed once ready");
+        }
+    }
+
     #[test]
     fn a_saved_account_reads_back_and_its_secret_is_named_after_it() {
-        let saved = Saved { login: "123".into(), server: "Demo".into(), terminal: "C:/MT5/terminal64.exe".into() };
+        let saved = Saved {
+            login: "123".into(),
+            server: "Demo".into(),
+            terminal: "C:/MT5/terminal64.exe".into(),
+            signed_out: false,
+        };
         let json = serde_json::to_string(&vec![saved.clone()]).expect("the list is written");
         let back: Vec<Saved> = serde_json::from_str(&json).expect("the list reads back");
         assert_eq!(back, vec![saved.clone()]);

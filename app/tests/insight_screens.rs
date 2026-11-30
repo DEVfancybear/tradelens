@@ -7,6 +7,8 @@ use tradelens_core::{
     Db, Deal, DealBatch, DealEntry, DealKind, JournalEntry, Rules, TradeKey, model::AccountInfo, time::parse_mt5_time,
 };
 
+#[expect(dead_code, reason = "this file uses only `press_until` of the shared helpers")]
+mod common;
 mod server_clock;
 #[expect(dead_code, reason = "this file waits on the screen only, never on a background write")]
 mod support;
@@ -135,8 +137,9 @@ fn the_calendar_shows_a_days_result_and_moves_between_months() {
     app.wait_for("Ngày lãi / lỗ").expect("the month's summary lists the days");
     app.wait_for("2 / 0").expect("both days were green");
 
-    app.press("role:button[Xem ngày 10/03]").expect("a day is a button");
-    app.wait_for("Thứ 3, 10/03").expect("the day card names the day");
+    // The month just moved: a press landing while the calendar is drawn again is lost (lesson 3).
+    common::press_until(&mut app, "role:button[Xem ngày 10/03]", |screen| screen.shows("Thứ 3, 10/03"));
+    app.wait_for_within("Thứ 3, 10/03", WAIT).expect("the day card names the day");
     app.wait_for(&trade_button("EURUSD")).expect("the day's first trade is listed");
     app.wait_for(&trade_button("XAUUSD")).expect("and its second");
     assert!(

@@ -186,6 +186,107 @@ fn a_custom_property_edited_on_a_trade_is_saved_with_the_journal() {
 }
 
 #[test]
+fn a_property_deleted_from_its_menu_stays_deleted_on_the_next_visit() {
+    let fixture = Fixture::new();
+    let mut db = fixture.db();
+    seed(&mut db);
+    db.apply_field_def(&focus_property(FieldScope::Trade, FieldKind::Text)).expect("the property is added");
+    // Another property of the trader's, which stays: seeing it after the visit says the form was read.
+    let other = FieldDef {
+        key: "calm".into(),
+        label: "Mức bình tĩnh".into(),
+        ..focus_property(FieldScope::Trade, FieldKind::Text)
+    };
+    db.apply_field_def(&other).expect("the other property is added");
+    let mut entry = JournalEntry::default();
+    entry.custom.insert("focus".into(), FieldValue::Text("M15".into()));
+    db.save_journal(&key_of(&db, 1), &entry).expect("a value is written on the other trade");
+    let mut app = fixture.start();
+    open_trade(&mut app, "XAUUSD");
+    app.wait_for_within("label:Sửa thuộc tính Khung vào lệnh", WAIT).expect("the trader's own property is in the form");
+
+    app.on_dialog(|dialog| {
+        let title = dialog.title.clone().unwrap_or_default();
+        assert!(title.contains("Xoá thuộc tính “Khung vào lệnh”"), "{title}");
+        DialogAnswer::Press("Xoá thuộc tính".to_owned())
+    });
+    press_until(&mut app, "label:Sửa thuộc tính Khung vào lệnh", "role:button[Xoá thuộc tính]");
+    app.press("role:button[Xoá thuộc tính]").expect("the menu deletes the property");
+    app.wait_for_gone("label:Sửa thuộc tính Khung vào lệnh", WAIT).expect("the row leaves the form");
+    wait_until("the deletion being stored", || {
+        let archived = db.field_defs(FieldScope::Trade).expect("reads").iter().all(|d| d.key != "focus" || d.archived);
+        let layout = db.form_layout(FieldScope::Trade).expect("reads");
+        archived && !layout.items.iter().any(|i| i.field == tradelens_core::form::FieldRef::Custom("focus".into()))
+    });
+    let kept = db.journal(&key_of(&db, 1)).expect("reads").expect("an entry");
+    assert_eq!(kept.custom["focus"], FieldValue::Text("M15".into()), "a deleted property keeps what was written");
+
+    // Leave the trade and come back: the property is still gone, the built-ins are still there.
+    app.press("role:button[Tổng quan]").expect("the overview row");
+    app.wait_for_gone("label:Sửa thuộc tính Điểm thực thi", WAIT).expect("the trade is left");
+    open_trade(&mut app, "XAUUSD");
+    app.wait_for_within("label:Sửa thuộc tính Mức bình tĩnh", WAIT).expect("the stored form is drawn again");
+    assert!(
+        app.screen().matches("label:Sửa thuộc tính Khung vào lệnh") != Ok(true),
+        "the deleted property came back: {:?}",
+        app.screen().texts()
+    );
+}
+
+#[test]
+fn a_property_of_the_day_deleted_from_its_menu_stays_deleted_on_the_next_visit() {
+    let fixture = Fixture::new();
+    let mut db = fixture.db();
+    seed(&mut db);
+    db.apply_field_def(&focus_property(FieldScope::Day, FieldKind::Text)).expect("the property is added");
+    let other = FieldDef {
+        key: "calm".into(),
+        label: "Mức bình tĩnh".into(),
+        ..focus_property(FieldScope::Day, FieldKind::Text)
+    };
+    db.apply_field_def(&other).expect("the other property is added");
+    let mut app = fixture.start();
+    app.press("role:button[Nhật ký ngày]").expect("the journal row");
+    app.wait_for_within("label:Sửa thuộc tính Khung vào lệnh", WAIT).expect("the day's own property is in the form");
+
+    app.on_dialog(|_| DialogAnswer::Press("Xoá thuộc tính".to_owned()));
+    press_until(&mut app, "label:Sửa thuộc tính Khung vào lệnh", "role:button[Xoá thuộc tính]");
+    app.press("role:button[Xoá thuộc tính]").expect("the menu deletes the property");
+    app.wait_for_gone("label:Sửa thuộc tính Khung vào lệnh", WAIT).expect("the row leaves the form");
+    wait_until("the deletion being stored", || {
+        let archived = db.field_defs(FieldScope::Day).expect("reads").iter().all(|d| d.key != "focus" || d.archived);
+        let layout = db.form_layout(FieldScope::Day).expect("reads");
+        archived && !layout.items.iter().any(|i| i.field == tradelens_core::form::FieldRef::Custom("focus".into()))
+    });
+
+    app.press("role:button[Tổng quan]").expect("the overview row");
+    app.wait_for_gone("label:Sửa thuộc tính Mức bình tĩnh", WAIT).expect("the journal is left");
+    app.press("role:button[Nhật ký ngày]").expect("the journal row");
+    app.wait_for_within("label:Sửa thuộc tính Mức bình tĩnh", WAIT).expect("the stored form is drawn again");
+    assert!(
+        app.screen().matches("label:Sửa thuộc tính Khung vào lệnh") != Ok(true),
+        "the deleted property came back: {:?}",
+        app.screen().texts()
+    );
+}
+
+#[test]
+fn a_built_in_property_can_be_hidden_but_not_deleted() {
+    let fixture = Fixture::new();
+    seed(&mut fixture.db());
+    let mut app = fixture.start();
+    open_trade(&mut app, "XAUUSD");
+    app.wait_for_within("label:Sửa thuộc tính Lỗi", WAIT).expect("the built-in is in the form");
+    press_until(&mut app, "label:Sửa thuộc tính Lỗi", "role:button[Ẩn khỏi form]");
+    app.wait_for("text:/Thuộc tính có sẵn không xoá được/").expect("the menu says why there is no delete");
+    assert!(
+        app.screen().matches("role:button[Xoá thuộc tính]") != Ok(true),
+        "a built-in offers no delete: {:?}",
+        app.screen().texts()
+    );
+}
+
+#[test]
 fn the_exit_deals_reason_prefills_the_exit_reason_without_creating_an_entry() {
     let fixture = Fixture::new();
     let mut db = fixture.db();

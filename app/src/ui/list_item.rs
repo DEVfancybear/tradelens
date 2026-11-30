@@ -43,19 +43,29 @@ pub(crate) enum Side {
 pub(crate) struct Column {
     pub(crate) title: SharedString,
     pub(crate) side: Side,
+    /// The first column: the narrowest it gets; another: its width. `None`: no minimum for the first
+    /// column, [`CELL_WIDTH`] for the others.
+    width: Option<f32>,
 }
 
 impl Column {
     pub(crate) fn start(title: impl Into<SharedString>) -> Self {
-        Self { title: title.into(), side: Side::Start }
+        Self { title: title.into(), side: Side::Start, width: None }
     }
 
     pub(crate) fn end(title: impl Into<SharedString>) -> Self {
-        Self { title: title.into(), side: Side::End }
+        Self { title: title.into(), side: Side::End, width: None }
+    }
+
+    /// The column with its own width in points; for the first column, the narrowest it gets. A first
+    /// column holding a press target needs one: left to shrink to nothing, its content ran under the
+    /// next cell, which took its presses.
+    pub(crate) fn width(self, points: f32) -> Self {
+        Self { width: Some(points), ..self }
     }
 }
 
-/// Width of every column but the first, in points.
+/// Width of a column but the first that has none of its own, in points.
 const CELL_WIDTH: f32 = 96.0;
 
 /// A small table of `rows` of cells under the `columns`' headings: for a handful of rows that
@@ -63,7 +73,7 @@ const CELL_WIDTH: f32 = 96.0;
 pub(crate) fn mini_table(columns: Vec<Column>, rows: Vec<Vec<AnyElement>>) -> impl IntoElement {
     let head = view().flex_row().items_center().gap_3().px_2().pb_2().children(columns.iter().enumerate().map(
         |(at, column)| {
-            cell(at, column.side, text(column.title.clone()).text_xs().text_color(move || theme().muted_foreground))
+            cell(at, Some(column), text(column.title.clone()).text_xs().text_color(move || theme().muted_foreground))
         },
     ));
     view().child(head).children(rows.into_iter().map(move |row| {
@@ -75,19 +85,22 @@ pub(crate) fn mini_table(columns: Vec<Column>, rows: Vec<Vec<AnyElement>>) -> im
             .min_h(px(40.0))
             .border_t_1()
             .border_color(move || theme().border)
-            .children(
-                row.into_iter()
-                    .enumerate()
-                    .map(|(at, content)| cell(at, columns.get(at).map_or(Side::Start, |c| c.side), content)),
-            )
+            .children(row.into_iter().enumerate().map(|(at, content)| cell(at, columns.get(at), content)))
     }))
 }
 
-/// One cell: the first column grows, the others have a width; `side` places the content.
-fn cell(at: usize, side: Side, content: impl IntoElement) -> View {
+/// One cell of `column`: the first column grows, the others have a width; its side places the content.
+fn cell(at: usize, column: Option<&Column>, content: impl IntoElement) -> View {
     let cell = view().flex_row().items_center().child(content);
-    let cell = if at == 0 { cell.flex_1().min_w(px(0.0)) } else { cell.w(px(CELL_WIDTH)) };
-    match side {
+    let width = column.and_then(|c| c.width);
+    let cell = if at == 0 {
+        cell.flex_1().min_w(px(width.unwrap_or(0.0)))
+    } else {
+        // A cell never draws over its neighbour: what does not fit is cut (a chip shrinks to an
+        // ellipsis). The first column is left uncut, so a button there keeps its focus ring.
+        cell.overflow_hidden().w(px(width.unwrap_or(CELL_WIDTH)))
+    };
+    match column.map_or(Side::Start, |c| c.side) {
         Side::Start => cell.justify_start(),
         Side::End => cell.justify_end(),
     }
