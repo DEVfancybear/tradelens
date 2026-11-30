@@ -129,38 +129,132 @@ fn a_wrong_password_is_said_and_nothing_is_kept() {
     assert!(saved.is_none_or(|json| !json.contains(LOGIN)), "a refused account is not kept");
 }
 
-#[test]
-fn a_saved_account_connects_by_itself_at_the_next_start_and_can_be_forgotten() {
-    let server = "Thử-Tự-Kết-Nối";
-    let (fixture, _broker) = demo(server);
-    {
-        let mut app = start(&fixture);
-        open_data_sources(&mut app);
-        sign_in(&mut app, server, PASSWORD);
-        app.wait_for_within("Đã kết nối", WAIT).expect("the account connects");
-        let db = fixture.db();
-        wait_until("the account being kept", || {
-            db.setting("mt5.accounts").ok().flatten().is_some_and(|json| json.contains(LOGIN))
+/// The Terminal MT5 select, and the choice of the account kept on `server`.
+const SELECT: &str = "role:combobox[Terminal MT5]";
+
+fn kept_choice(server: &str) -> String {
+    format!("{LOGIN}@{server}")
+}
+
+/// The row `choice` of the open select: the trigger shows the same title as the first row.
+fn row(choice: &str) -> String {
+    format!("text:{choice} >> nth=1")
+}
+
+/// Opens the Terminal MT5 select until its row `choice` is on screen (a press may be lost while
+/// the page draws).
+fn open_select(app: &mut Headless, choice: &str) {
+    app.wait_for_within(SELECT, WAIT).expect("the select offers the accounts kept");
+    let text = format!("text:{choice}");
+    for _ in 0..20 {
+        if app.screen().count(&text).unwrap_or_default() > 1 {
+            return;
+        }
+        app.press(SELECT).expect("the select's trigger");
+        let opened = app.wait_until("the list opening", std::time::Duration::from_secs(5), |s| {
+            s.count(&text).unwrap_or_default() > 1
         });
+        if opened.is_ok() {
+            return;
+        }
     }
-    let mut app = start(&fixture);
-    app.wait_for_within("MT5 · đã kết nối", WAIT).expect("the saved account connects at the start");
-    open_data_sources(&mut app);
-    app.wait_for_within("Demo Thử (52012345)", WAIT).expect("the account is listed");
-    app.wait_for_within("Đã kết nối", WAIT).expect("the account card says it is connected");
-    assert!(!app.screen().shows("Kết nối lại"), "a connected account offers no reconnect");
+    panic!("the Terminal MT5 select never listed {choice}");
+}
+
+/// What the password field holds.
+fn password_held(app: &Headless) -> String {
+    app.screen().input_text("label:Mật khẩu").ok().flatten().unwrap_or_default().to_owned()
+}
+
+/// Signs out of the account the card shows, saying yes to the question.
+fn sign_out(app: &mut Headless) {
     app.on_dialog(|dialog| {
         let title = dialog.title.clone().unwrap_or_default();
         assert!(title.contains("Đăng xuất"), "{title}");
         DialogAnswer::Press("Đăng xuất".to_owned())
     });
     app.press("role:button[Đăng xuất]").expect("the sign-out button");
-    app.wait_for_within("Chưa có tài khoản MT5 nào kết nối.", WAIT).expect("the account is gone");
+    app.wait_for_within("Chưa có tài khoản MT5 nào kết nối.", WAIT).expect("the card is gone");
     app.wait_for_within("MT5: chưa kết nối", WAIT).expect("the sidebar follows");
+}
+
+#[test]
+fn a_saved_account_connects_by_itself_at_the_next_start_stays_kept_when_signed_out_and_goes_with_its_cross() {
+    let server = "Thử-Tự-Kết-Nối";
+    let (fixture, _broker) = demo(server);
     let db = fixture.db();
-    wait_until("the account being forgotten", || {
-        db.setting("mt5.accounts").ok().flatten().is_some_and(|json| !json.contains(LOGIN))
+    let saved = || db.setting("mt5.accounts").ok().flatten().unwrap_or_default();
+    {
+        let mut app = start(&fixture);
+        open_data_sources(&mut app);
+        sign_in(&mut app, server, PASSWORD);
+        app.wait_for_within("Đã kết nối", WAIT).expect("the account connects");
+        wait_until("the account being kept", || saved().contains(LOGIN));
+    }
+    {
+        let mut app = start(&fixture);
+        app.wait_for_within("MT5 · đã kết nối", WAIT).expect("the saved account connects at the start");
+        open_data_sources(&mut app);
+        app.wait_for_within("Demo Thử (52012345)", WAIT).expect("the account is listed");
+        app.wait_for_within("Đã kết nối", WAIT).expect("the account card says it is connected");
+        assert!(!app.screen().shows("Kết nối lại"), "a connected account offers no reconnect");
+        sign_out(&mut app);
+        // Signing out only disconnects: the account stays kept and offered.
+        wait_until("the account being kept as signed out of", || saved().contains("\"signed_out\":true"));
+        assert!(saved().contains(LOGIN), "the account is still kept: {}", saved());
+        open_select(&mut app, &kept_choice(server));
+    }
+    let mut app = start(&fixture);
+    open_data_sources(&mut app);
+    app.wait_for_within(SELECT, WAIT).expect("the account signed out of is still offered");
+    let connected = app.wait_until("the account connecting by itself", std::time::Duration::from_secs(3), |s| {
+        s.shows("MT5 · đã kết nối")
     });
+    assert!(connected.is_err(), "an account signed out of does not connect at the next start");
+    assert!(app.screen().shows("Chưa có tài khoản MT5 nào kết nối."), "nor gets a card");
+
+    // Only the ✕ of its row forgets it.
+    app.on_dialog(|dialog| {
+        let title = dialog.title.clone().unwrap_or_default();
+        assert!(title.contains("Xoá tài khoản đã lưu"), "{title}");
+        DialogAnswer::Press("Xoá".to_owned())
+    });
+    open_select(&mut app, &kept_choice(server));
+    app.press(&format!("label:Xoá tài khoản đã lưu {}", kept_choice(server))).expect("the ✕ of the account");
+    wait_until("the account being forgotten", || !saved().contains(LOGIN));
+    app.wait_until("the select going", WAIT, |s| !s.shows(SELECT)).expect("nothing is offered any more");
+}
+
+#[test]
+fn choosing_an_account_kept_fills_its_saved_password_and_signs_in_without_retyping() {
+    let server = "Thử-Điền-Mật-Khẩu";
+    let (fixture, _broker) = demo(server);
+    let db = fixture.db();
+    let saved = || db.setting("mt5.accounts").ok().flatten().unwrap_or_default();
+    {
+        let mut app = start(&fixture);
+        open_data_sources(&mut app);
+        sign_in(&mut app, server, PASSWORD);
+        app.wait_for_within("Đã kết nối", WAIT).expect("the account connects");
+        wait_until("the account being kept", || saved().contains(LOGIN));
+    }
+    // At the next start the password comes from the credential store (in memory for the test).
+    let mut app = start(&fixture);
+    open_data_sources(&mut app);
+    app.wait_for_within("Đã kết nối", WAIT).expect("the saved account connects at the start");
+    sign_out(&mut app);
+    assert!(password_held(&app).is_empty(), "the form starts empty");
+    open_select(&mut app, &kept_choice(server));
+    app.press(&row(&kept_choice(server))).expect("chooses the account kept");
+    app.wait_until("the saved password being filled in", WAIT, |s| {
+        s.input_text("label:Mật khẩu").ok().flatten() == Some(PASSWORD)
+    })
+    .expect("choosing the account fills its saved password");
+    assert_eq!(app.screen().input_text("label:Số tài khoản").ok().flatten(), Some(LOGIN), "and its login");
+    assert_eq!(app.screen().input_text("label:Server").ok().flatten(), Some(server), "and its server");
+    app.press("role:button[Đăng nhập]").expect("signs in without typing the password");
+    app.wait_for_within("Đã kết nối", WAIT).expect("the account connects with the saved password");
+    wait_until("the account being signed in to again", || !saved().contains("\"signed_out\":true"));
 }
 
 #[test]

@@ -113,8 +113,8 @@ mt5_connect.forget.title:
   vi: "Đăng xuất tài khoản MT5?"
   en: "Sign out of the MT5 account?"
 mt5_connect.forget.body:
-  vi: "Ngắt kết nối %{title}, xoá mật khẩu đã lưu và bản terminal riêng của tài khoản. Lệnh đã vào nhật ký vẫn giữ nguyên."
-  en: "Disconnect %{title}, delete the saved password and the account’s own terminal copy. Trades already in the journal are kept."
+  vi: "Ngắt kết nối %{title}. Tài khoản vẫn ở ô Terminal MT5 cùng mật khẩu đã lưu (nếu có) để đăng nhập lại; bấm ✕ ở đó để xoá hẳn. Lệnh đã vào nhật ký vẫn giữ nguyên."
+  en: "Disconnect %{title}. The account stays in the Terminal MT5 list with its saved password (if any) so you can sign in again; press ✕ there to remove it for good. Trades already in the journal are kept."
 mt5_connect.forget.confirm:
   vi: "Đăng xuất"
   en: "Sign out"

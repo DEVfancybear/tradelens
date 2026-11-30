@@ -583,8 +583,9 @@ impl ToDelete {
 }
 
 /// Deletes the account with all its data, after asking; the question says what becomes of the
-/// trader's notes on it. An account the MT5 connection keeps is refused (its terminal would store it
-/// again at the next poll), and so is any while the connection's accounts are not read yet.
+/// trader's notes on it. An account the MT5 connection is signed in to is refused (its terminal
+/// would store it again at the next poll), and so is any while the connection's accounts are not
+/// read yet; one signed out of stays offered in the Terminal MT5 select but is deleted.
 fn delete_account(
     owner: Owner,
     mt5: Mt5,
@@ -595,7 +596,7 @@ fn delete_account(
     let ToDelete { account, deletion, twin } = wanted;
     let title = account.title();
     let (loaded, kept) = mt5.state.with_untracked(|state| {
-        let kept = state.accounts.iter().any(|live| live.account.is_reported_as(&account.login, &account.server));
+        let kept = state.signed_in().any(|live| live.account.is_reported_as(&account.login, &account.server));
         (state.loaded, kept)
     });
     if !loaded {
