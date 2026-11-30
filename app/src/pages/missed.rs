@@ -23,17 +23,49 @@ use crate::{
     ui::{
         chips::{Tone, chip, pnl_text},
         controls::{
-            Choice, Variant, action, action_icon, action_icon_when, confirm_then, root_owner, segmented, select_field,
-            text_field_ref, textarea,
+            Choice, Variant, action, action_icon, action_icon_when, confirm_then, icon_action, root_owner, segmented,
+            select_field, text_field_ref, textarea,
         },
         date_picker::{DatePick, date_pick, date_trigger},
         forms::{NumberRange, number_field},
         gallery::gallery,
         icons::Icon,
         list_item::{Column, mini_table},
-        parts::{card, empty_state, error_line, page_with, stat_tile},
+        parts::{card, empty_state, error_line, page_with, stat_tile_button},
     },
 };
+
+/// The missed trades a figure tile stands for, which pressing it lists in the table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Behind {
+    /// Every missed trade, not only the latest [`LISTED`].
+    All,
+    /// The misses the rules did not block that would have won: what "R bỏ lỡ" adds up.
+    WouldHaveWon,
+    /// The misses the rules blocked: "Bỏ lỡ đúng".
+    Blocked,
+    /// The misses the rules did not block with this reason key (empty: none recorded).
+    Reason(String),
+}
+
+impl Behind {
+    fn holds(&self, missed: &MissedTrade) -> bool {
+        let blocked = missed.reason.as_deref() == Some(BLOCKED_REASON);
+        match self {
+            Self::All => true,
+            Self::WouldHaveWon => !blocked && missed.would_be_r().is_some_and(|r| r > 0.0),
+            Self::Blocked => blocked,
+            Self::Reason(key) => !blocked && missed.reason.as_deref().unwrap_or_default() == key,
+        }
+    }
+}
+
+/// What the table lists after a tile was pressed, with what the chip over it says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Narrowed {
+    behind: Behind,
+    title: String,
+}
 
 /// The reason whose trades the discipline rules blocked: a miss that was right, not lost chances.
 const BLOCKED_REASON: &str = "limit_reached";
@@ -71,6 +103,8 @@ pub(crate) fn missed() -> impl IntoElement {
     // How many times "Ghi lệnh bỏ lỡ" was pressed: only the last press's timer ends the mark, so a
     // second press within `FRESH_FOR` keeps it for its full time.
     let presses = signal(0_u32);
+    // The tile last pressed: the table lists only the missed trades behind it.
+    let narrowed = signal(None::<Narrowed>);
     let picked = global::<Picked>();
     effect(move || {
         let Some(id) = picked.get().0 else { return };
@@ -101,7 +135,7 @@ pub(crate) fn missed() -> impl IntoElement {
         }),
         view()
             .gap_6()
-            .child(stats_row(list, reasons))
+            .child(stats_row(list, reasons, narrowed))
             .child(
                 view()
                     .flex_row()
@@ -113,7 +147,7 @@ pub(crate) fn missed() -> impl IntoElement {
                             .flex_1()
                             .min_w(px(560.0))
                             .gap_6()
-                            .child(latest_card(list, reasons, editing))
+                            .child(latest_card(list, reasons, editing, narrowed))
                             .child(reasons_card(list, reasons)),
                     )
                     .child(view().w(px(400.0)).child(dynamic(move || {
@@ -163,22 +197,35 @@ fn short_seen(ms: i64) -> String {
     format::short_stamp(naive(ms))
 }
 
-fn stats_row(list: Reading<Vec<MissedTrade>>, reasons: Reading<Vec<CatalogItem>>) -> impl IntoElement {
+fn stats_row(
+    list: Reading<Vec<MissedTrade>>,
+    reasons: Reading<Vec<CatalogItem>>,
+    narrowed: Signal<Option<Narrowed>>,
+) -> impl IntoElement {
     let summary = move || {
         let all = list.value().map_or_else(Vec::new, |l| l.to_vec());
         let (open, blocked) = split_blocked(&all);
         (missed::summarise(&open), blocked, all.len())
     };
+    let catalog = move || reasons.value().map_or_else(Vec::new, |c| c.to_vec());
+    // The top reason's key, which its tile lists; `None` while nothing was recorded.
+    let top_key = move || summary().0.by_reason.first().map(|(key, ..)| key.clone());
+    let pressable = move |behind: Behind| move || list.value().is_some_and(|all| all.iter().any(|m| behind.holds(m)));
+    let narrow = move |behind: Behind, title: String| narrowed.set(Some(Narrowed { behind, title }));
     view()
         .flex_row()
         .flex_wrap()
         .gap_3()
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("missed.title"),
             t!("missed.title"),
             move || (summary().2.to_string(), Tone::Neutral),
             || t!("missed.tile.all_time"),
+            pressable(Behind::All),
+            move || narrow(Behind::All, t!("missed.behind.all")),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("missed.tile.r_missed"),
             t!("missed.tile.r_missed"),
             move || {
                 let r = summary().0.r_missed;
@@ -188,25 +235,31 @@ fn stats_row(list: Reading<Vec<MissedTrade>>, reasons: Reading<Vec<CatalogItem>>
                 let (s, ..) = summary();
                 t!("missed.tile.avoided", r = format!("{:.1}", s.r_avoided))
             },
+            pressable(Behind::WouldHaveWon),
+            move || narrow(Behind::WouldHaveWon, t!("missed.behind.would_have_won")),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("missed.tile.correct"),
             t!("missed.tile.correct"),
             move || (summary().1.to_string(), Tone::Neutral),
             || t!("missed.tile.blocked"),
+            pressable(Behind::Blocked),
+            move || narrow(Behind::Blocked, t!("missed.behind.blocked")),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
             t!("missed.tile.top_reason"),
-            move || {
-                (top_reason(&summary().0, reasons.value().as_deref().map_or(&[][..], Vec::as_slice)).0, Tone::Neutral)
-            },
+            t!("missed.tile.top_reason"),
+            move || (top_reason(&summary().0, &catalog()).0, Tone::Neutral),
             move || {
                 let (s, _, all) = summary();
-                plural!(
-                    all,
-                    "missed.tile.times",
-                    n = top_reason(&s, reasons.value().as_deref().map_or(&[][..], Vec::as_slice)).1,
-                    all = all
-                )
+                plural!(all, "missed.tile.times", n = top_reason(&s, &catalog()).1, all = all)
+            },
+            move || top_key().is_some(),
+            move || {
+                if let Some(key) = untracked(top_key) {
+                    let title = t!("missed.behind.reason", reason = reason_label(&untracked(catalog), &key));
+                    narrow(Behind::Reason(key), title);
+                }
             },
         ))
 }
@@ -220,8 +273,17 @@ fn latest_card(
     list: Reading<Vec<MissedTrade>>,
     reasons: Reading<Vec<CatalogItem>>,
     editing: Signal<Option<MissedTrade>>,
+    narrowed: Signal<Option<Narrowed>>,
 ) -> impl IntoElement {
     let store = store();
+    // The latest LISTED missed trades, or every one behind the tile pressed.
+    let shown = move || {
+        let all = list.value().map_or_else(Vec::new, |l| l.to_vec());
+        narrowed.with(|n| match n {
+            Some(n) => all.into_iter().filter(|m| n.behind.holds(m)).collect(),
+            None => all.into_iter().take(LISTED).collect::<Vec<_>>(),
+        })
+    };
     view()
         .p_5()
         .gap_4()
@@ -238,7 +300,23 @@ fn latest_card(
             .font_weight(FontWeight::SEMIBOLD),
         )
         .child(dynamic(move || {
-            let all = list.value().map_or_else(Vec::new, |l| l.to_vec());
+            // The trades a tile opened: said, and dropped with its ✕.
+            let title = narrowed.with(|n| n.as_ref().map(|n| n.title.clone()));
+            untracked(|| {
+                title.map(|title| {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(chip(t!("trades.focus.showing", title = title), Tone::Neutral))
+                        .child(icon_action(Icon::Close, t!("missed.behind.clear"), Variant::Ghost, move || {
+                            narrowed.set(None);
+                        }))
+                })
+            })
+        }))
+        .child(dynamic(move || {
+            let all = shown();
             let catalog = reasons.value().map_or_else(Vec::new, |c| c.to_vec());
             let snapshot = store.snapshot();
             untracked(|| {
@@ -256,7 +334,6 @@ fn latest_card(
                         Column::end(t!("missed.column.images")),
                     ],
                     all.iter()
-                        .take(LISTED)
                         .map(|m| {
                             let setup = m
                                 .playbook_id

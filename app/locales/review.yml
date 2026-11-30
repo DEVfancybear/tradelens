@@ -51,6 +51,21 @@ review.report.reading:
   en: "Reading the month's data, try again in a moment."
 
 # The tiles over the page.
+review.behind.closed:
+  vi: "Lệnh đã đóng · %{period}"
+  en: "Closed trades · %{period}"
+review.behind.with_r:
+  vi: "Lệnh có R · %{period}"
+  en: "Trades with an R · %{period}"
+review.behind.wins:
+  vi: "Lệnh thắng · %{period}"
+  en: "Winning trades · %{period}"
+review.behind.journaled:
+  vi: "Lệnh đã ghi nhật ký · %{period}"
+  en: "Journaled trades · %{period}"
+review.behind.mistakes:
+  vi: "Lệnh lỗ có lỗi · %{period}"
+  en: "Losing trades with a mistake · %{period}"
 review.tile.in_r:
   vi: "%{n} lệnh ghi theo R"
   en: "%{n} kept in R"

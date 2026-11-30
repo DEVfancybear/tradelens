@@ -395,6 +395,43 @@ fn missed_trades_add_up_to_the_r_left_on_the_table() {
     app.wait_for("bị chặn bởi quy tắc").expect("the rule-blocked miss is counted apart");
     app.wait_for("Sợ sau lệnh thua").expect("the most frequent reason is named");
     app.wait_for("2 / 4 lần").expect("with how often it came up");
+
+    // Each tile lists the misses behind it. "+4.0R" (the blocked one) shows in the table and in the
+    // reasons card; "+3.0R" only in the table.
+    let count = |app: &Headless, text: &str| app.screen().texts().iter().filter(|t| **t == text).count();
+    let lists = |app: &mut Headless, what: &str, (won, blocked): (usize, usize)| {
+        app.wait_until(what, WAIT, |screen| {
+            let texts = screen.texts();
+            let n = |text: &str| texts.iter().filter(|t| **t == text).count();
+            n("+3.0R") == won && n("+4.0R") == blocked
+        })
+        .unwrap_or_else(|error| panic!("{what}: {error}"));
+    };
+    assert_eq!((count(&app, "+3.0R"), count(&app, "+4.0R")), (1, 2), "the table lists all four at first");
+    app.press("role:button[R bỏ lỡ]").expect("the R missed tile is a button");
+    app.wait_for_within("Đang xem: Lệnh bỏ lỡ lẽ ra thắng", WAIT).expect("the table says what it lists");
+    lists(&mut app, "only the misses that would have won", (1, 1));
+    app.press("role:button[Bỏ lỡ đúng]").expect("the correct misses tile is a button");
+    lists(&mut app, "only the rule-blocked miss", (0, 2));
+    app.press("role:button[Bỏ lọc theo thẻ số liệu]").expect("the ✕ clears the filter");
+    lists(&mut app, "every miss again", (1, 2));
+}
+
+#[test]
+fn a_review_tile_opens_the_trades_behind_it() {
+    let fixture = Fixture::new();
+    let mut db = fixture.db();
+    seed(&mut db);
+    drop(db);
+
+    let mut app = fixture.start();
+    open_page(&mut app, "Tổng kết & xem lại", "Câu hỏi tổng kết");
+    app.wait_for_within("+$80.00", WAIT).expect("the week's net");
+    app.press("role:button[Thắng]").expect("the win tile is a button");
+    shows_text_containing(&mut app, "the trades page says what it shows", "Đang xem: Lệnh thắng · ");
+    app.wait_for_within("EURUSD", WAIT).expect("a winner is listed");
+    app.wait_for_within("GBPJPY", WAIT).expect("the other winner too");
+    assert!(!app.screen().shows("XAUUSD"), "the loser is left out");
 }
 
 // --- Tổng kết & xem lại -------------------------------------------------------------------------------

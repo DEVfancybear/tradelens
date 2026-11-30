@@ -28,6 +28,21 @@ missed.tile.all_time:
 missed.tile.r_missed:
   vi: "R bỏ lỡ"
   en: "R missed"
+missed.behind.all:
+  vi: "Mọi lệnh bỏ lỡ"
+  en: "Every missed trade"
+missed.behind.would_have_won:
+  vi: "Lệnh bỏ lỡ lẽ ra thắng"
+  en: "Misses that would have won"
+missed.behind.blocked:
+  vi: "Bỏ lỡ đúng"
+  en: "Correct misses"
+missed.behind.clear:
+  vi: "Bỏ lọc theo thẻ số liệu"
+  en: "Clear the figure filter"
+missed.behind.reason:
+  vi: "Lý do %{reason}"
+  en: "Reason %{reason}"
 missed.tile.avoided:
   vi: "tránh được %{r}R nhờ không vào lệnh thua"
   en: "avoided %{r}R by not entering losing trades"

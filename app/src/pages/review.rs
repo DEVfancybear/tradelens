@@ -1,6 +1,8 @@
 //! Tổng kết & xem lại (Review): the week/month review questions, the review queue, the note templates.
 //! Design: `docs/design/screens/review.html`. The AI summary is not built yet: a disabled card.
 
+use std::collections::BTreeSet;
+
 use chrono::{Duration, NaiveDate};
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -17,9 +19,11 @@ use super::{
 use crate::i18n::plural;
 use crate::{
     format::{self, Sign},
-    insight, month_report, nav,
+    insight, month_report,
+    nav::{self, Route},
     snapshot::Snapshot,
     store::{Reading, query, query_with, store, writer},
+    trade_list::{Filter, Focus},
     ui::{
         chips::{Tone, chip, pnl_text},
         controls::{
@@ -30,7 +34,7 @@ use crate::{
         icons::Icon,
         lines::{filled, line_list},
         list_item::{Column, mini_table},
-        parts::{card, empty_state, error_line, page_with, save_status, stat_tile},
+        parts::{card, empty_state, error_line, page_with, save_status, stat_tile_button},
         queue::queue_row,
     },
 };
@@ -404,6 +408,61 @@ fn r_note(total: f64, measured: usize) -> String {
     t!("review.r_note.expectancy", r = format::r_average(Some(average)))
 }
 
+/// The trades of the period a tile stands for, which pressing it opens on the trades page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Behind {
+    /// Every trade closed in the period: the net result.
+    Closed,
+    /// The period's trades that have an R.
+    WithR,
+    Wins,
+    Journaled,
+    /// The losing trades marked with a mistake: what "Chi phí lỗi" adds up.
+    CostlyMistakes,
+}
+
+impl Behind {
+    fn holds(self, trade: &Closed) -> bool {
+        match self {
+            Self::Closed => true,
+            Self::WithR => trade.r.is_some(),
+            Self::Wins => trade.score() > 0.0,
+            Self::Journaled => trade.journalled,
+            Self::CostlyMistakes => trade.mistakes && trade.score() < 0.0,
+        }
+    }
+
+    /// How many trades stand behind the tile, from the figures it shows.
+    fn count(self, figures: &Figures) -> usize {
+        match self {
+            Self::Closed => figures.trades,
+            Self::WithR => figures.r_trades,
+            Self::Wins => figures.wins,
+            Self::Journaled => figures.journalled,
+            Self::CostlyMistakes => figures.mistake_trades,
+        }
+    }
+
+    /// What the trades page says it shows, with the period's title.
+    fn title(self, period: &str) -> String {
+        match self {
+            Self::Closed => t!("review.behind.closed", period = period),
+            Self::WithR => t!("review.behind.with_r", period = period),
+            Self::Wins => t!("review.behind.wins", period = period),
+            Self::Journaled => t!("review.behind.journaled", period = period),
+            Self::CostlyMistakes => t!("review.behind.mistakes", period = period),
+        }
+    }
+}
+
+/// The trades page's filter that shows the trades of `period` starting `start` behind a tile.
+fn filter_behind(snapshot: &Snapshot, period: Period, start: NaiveDate, behind: Behind) -> Filter {
+    let closed = closed_trades(snapshot);
+    let keys: BTreeSet<TradeKey> =
+        within(&closed, period, start).into_iter().filter(|t| behind.holds(t)).map(|t| t.key.clone()).collect();
+    Filter { focus: Some(Focus { title: behind.title(&period.title(start)), keys }), ..Filter::default() }
+}
+
 fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoElement {
     let store = store();
     let now = computed(move || {
@@ -412,11 +471,21 @@ fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEl
         figures(&within(&closed_trades(&snapshot), period.get(), first))
     });
     let money = move |value: f64| format::money(value, Sign::Always, &store.snapshot().currency);
+    let pressable = move |behind: Behind| move || now.with(|f| behind.count(f) > 0);
+    let open = move |behind: Behind| {
+        move || {
+            let period = period.get_untracked();
+            let (first, _) = period.bounds(anchor.get_untracked());
+            store.trade_filter.set(filter_behind(&store.snapshot_now(), period, first, behind));
+            nav::go(Route::Trades);
+        }
+    };
     view()
         .flex_row()
         .flex_wrap()
         .gap_3()
-        .child(stat_tile(
+        .child(stat_tile_button(
+            "Net",
             "Net",
             move || {
                 // No trade of the period has money: the R tile has its result, and an amount of zero would lie.
@@ -437,26 +506,38 @@ fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEl
                     }
                 })
             },
+            pressable(Behind::Closed),
+            open(Behind::Closed),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            "R",
             "R",
             move || {
                 let (r, n) = now.with(|f| (f.total_r, f.r_trades));
                 (format::r_text((n > 0).then_some(r)), tone_of(r))
             },
             move || now.with(|f| r_note(f.total_r, f.r_trades)),
+            pressable(Behind::WithR),
+            open(Behind::WithR),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("review.tile.win"),
             t!("review.tile.win"),
             move || (now.with(|f| share(f.wins, f.trades)), Tone::Neutral),
             move || now.with(|f| format!("{} / {}", f.wins, f.trades)),
+            pressable(Behind::Wins),
+            open(Behind::Wins),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("review.tile.journaled"),
             t!("review.tile.journaled"),
             move || (now.with(|f| share(f.journalled, f.trades)), Tone::Neutral),
             move || now.with(|f| plural!(f.trades, "review.tile.journaled_of", done = f.journalled, all = f.trades)),
+            pressable(Behind::Journaled),
+            open(Behind::Journaled),
         ))
-        .child(stat_tile(
+        .child(stat_tile_button(
+            t!("review.tile.mistake_cost"),
             t!("review.tile.mistake_cost"),
             move || {
                 if now.with(Figures::in_r) {
@@ -475,6 +556,8 @@ fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEl
                     }
                 })
             },
+            pressable(Behind::CostlyMistakes),
+            open(Behind::CostlyMistakes),
         ))
 }
 
