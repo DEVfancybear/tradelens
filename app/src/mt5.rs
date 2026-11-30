@@ -485,6 +485,8 @@ impl Notice {
     /// The words for the trader; call it on the UI thread.
     pub(crate) fn text(&self) -> String {
         match self {
+            // On a Mac it says what to use instead: MT5's own report, imported.
+            Self::NotWindows if cfg!(target_os = "macos") => t!("mt5.notice.not_on_macos"),
             Self::NotWindows => t!("mt5.notice.not_windows"),
             Self::CheckingMachine => t!("mt5.notice.checking_machine"),
             Self::NoPython => t!("mt5.notice.no_python", version = runtime::VERSION),
@@ -1767,6 +1769,19 @@ mod tests {
             assert_eq!(setup.missing(), Some(Notice::NotWindows));
         }
         assert_eq!(Setup { demo: true, ..Setup::default() }.missing(), None, "the demo needs nothing");
+    }
+
+    #[test]
+    fn a_mac_is_told_the_connection_is_not_supported_and_what_to_use_instead() {
+        let say = |lang| crate::i18n::with_text(lang, || Notice::NotWindows.text());
+        let (vi, en) = (say(crate::i18n::Lang::Vi), say(crate::i18n::Lang::En));
+        if cfg!(target_os = "macos") {
+            assert!(vi.contains("không hỗ trợ trên macOS") && vi.contains("Import báo cáo MT5"), "{vi}");
+            assert!(en.contains("not supported on macOS") && en.contains("Import MT5 report"), "{en}");
+        } else {
+            assert!(vi.contains("chỉ chạy trên Windows"), "{vi}");
+            assert!(en.contains("only runs on Windows"), "{en}");
+        }
     }
 
     #[test]

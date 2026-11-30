@@ -116,7 +116,8 @@ fn setup_view(mt5: Mt5) -> impl IntoElement {
                 })
                 .when_some(missing.filter(|_| idle), |v, missing| v.child(warning_banner(missing.text())))
                 .when_some(line, |v, line| v.child(text(line).text_xs().text_color(move || theme().muted_foreground)))
-                .when(!setup.demo && setup.checked, |v| {
+                // Off Windows there is nothing to check again or install: the banner says why.
+                .when(!setup.demo && setup.checked && cfg!(windows), |v| {
                     v.child(
                         view()
                             .flex_row()
@@ -214,6 +215,7 @@ impl Blocked {
     fn text(self) -> String {
         match self {
             Self::DemoBusy => t!("mt5_connect.blocked.demo_busy"),
+            Self::NotWindows if cfg!(target_os = "macos") => t!("mt5_connect.blocked.not_on_macos"),
             Self::NotWindows => t!("mt5_connect.blocked.not_windows"),
             Self::Busy => t!("mt5_connect.blocked.busy"),
             Self::Checking => t!("mt5_connect.blocked.checking"),
