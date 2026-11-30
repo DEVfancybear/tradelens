@@ -5,10 +5,12 @@ mod common;
 
 use std::{
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use chrono::Local;
+use nsh_core::{MountItem, NodeId};
 use nsh_testing::Headless;
 use tradelens_core::{
     DayNote, Db, Deal, DealBatch, DealEntry, DealKind, JournalEntry, Side, TradeKey,
@@ -480,6 +482,56 @@ fn a_review_is_written_saved_and_found_again() {
     assert_eq!(stored.answers[0], ("3 điều làm tốt tuần này".to_owned(), "Chờ retest đúng playbook".to_owned()));
     app.wait_for("Đã lưu").expect("the form says it is saved");
     assert_eq!(fixture.db().search("retest", 5).expect("searches").len(), 1, "the review is searchable");
+}
+
+/// What the batches applied from now on did to the screen: every text they set, and the views they took off.
+#[derive(Debug, Default)]
+struct Changes {
+    texts: Vec<String>,
+    gone: Vec<NodeId>,
+}
+
+fn watch_changes(app: &mut Headless) -> Arc<Mutex<Changes>> {
+    let seen: Arc<Mutex<Changes>> = Arc::default();
+    let log = Arc::clone(&seen);
+    app.observe(move |_, batch| {
+        let mut log = log.lock().expect("lock");
+        for item in &batch.items {
+            match item {
+                MountItem::Text { text, .. } => log.texts.push(text.text.clone()),
+                MountItem::Remove { id } | MountItem::Delete { id } => log.gone.push(*id),
+                _ => {}
+            }
+        }
+    });
+    seen
+}
+
+#[test]
+fn switching_week_and_month_quickly_keeps_the_review_form_on_screen() {
+    let fixture = Fixture::new();
+    let mut app = fixture.start();
+    open_page(&mut app, "Tổng kết & xem lại", "Câu hỏi tổng kết");
+    app.wait_for_within("3 điều làm tốt tuần này", WAIT).expect("the week's questions show");
+    let save = app.screen().id("role:button[Lưu tổng kết]").expect("the form's save button");
+    let changes = watch_changes(&mut app);
+
+    // Pressed one after the other, without waiting for each period's review to be read.
+    for tab in ["Tháng", "Tuần", "Tháng", "Tuần", "Tháng"] {
+        app.press(&format!("role:button[Kỳ: {tab}]")).unwrap_or_else(|e| panic!("the {tab} tab: {e}"));
+    }
+    app.wait_for_within("Kết quả so với mục tiêu tháng", WAIT).expect("the month's questions show");
+
+    let changes = changes.lock().expect("lock");
+    assert!(
+        !changes.texts.iter().any(|t| t == "Đang tải…"),
+        "the form never gives way to a loading line between periods: {:?}",
+        changes.texts
+    );
+    assert!(!changes.gone.contains(&save), "the form is kept and follows the period, not made again");
+    drop(changes);
+    assert_eq!(app.screen().id("role:button[Lưu tổng kết]").ok(), Some(save), "the same save button");
+    assert!(!app.screen().shows("3 điều làm tốt tuần này"), "the week's questions are gone");
 }
 
 #[test]

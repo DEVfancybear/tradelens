@@ -563,32 +563,23 @@ fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEl
 
 // --- the review form --------------------------------------------------------------------------
 
-/// The review of one period as the form opens it, once its stored review and template are read.
-#[derive(Debug, Clone, PartialEq)]
-struct Source {
-    period: Period,
-    start: NaiveDate,
-    review: PeriodReview,
-}
-
-/// The stored review of the period, or a blank one made from the template.
+/// The stored review of the period, or a blank one made from the template, once both are read for it.
 fn source_of(
     period: Period,
     start: NaiveDate,
     read: Option<&(Period, NaiveDate, Option<PeriodReview>)>,
     template: Option<&ReviewTemplate>,
     account: Option<i64>,
-) -> Option<Source> {
+) -> Option<PeriodReview> {
     let (read_period, read_start, stored) = read?;
     if (*read_period, *read_start) != (period, start) {
         // The read is for the period shown before: wait for the next.
         return None;
     }
-    let review = match stored {
+    Some(match stored {
         Some(stored) => stored.clone(),
         None => PeriodReview::blank(template.filter(|t| t.period == period)?, start, account),
-    };
-    Some(Source { period, start, review })
+    })
 }
 
 fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoElement {
@@ -606,9 +597,17 @@ fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl Int
         let start = p.bounds(anchor.get()).0;
         source_of(p, start, loaded.value().as_deref(), template.value().as_deref(), store.accounts.get().id())
     });
-    // Which review the form is for. A change in what is stored of it (a write of this form, a sync) is
-    // not another review: the form follows it, instead of being made again under the typing.
-    let shown = computed(move || source.with(|s| s.as_ref().map(|s| (s.period, s.start, s.review.account_id))));
+    // The review on screen: the one asked for once it is read, until then the one shown before. A
+    // switch of period thus never collapses the form to a loading line while the next review is read.
+    let shown = signal(None::<PeriodReview>);
+    effect(move || {
+        if let Some(next) = source.get() {
+            untracked(|| shown.set(Some(next)));
+        }
+    });
+    let ready = computed(move || shown.with(Option::is_some));
+    // The period asked for is not read yet: the form still holds the one before, and is not saved.
+    let waiting = computed(move || source.with(Option::is_none));
     view()
         .p_5()
         .gap_4()
@@ -617,30 +616,34 @@ fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl Int
         .border_color(move || theme().border)
         .bg(move || theme().card)
         .child(text(t!("review.questions")).text_sm().font_weight(FontWeight::SEMIBOLD))
-        .child(dynamic(move || match shown.get() {
-            // The form is made once for the review it shows, then follows what is stored of it.
-            Some(_) => untracked(|| match source.get_untracked() {
-                Some(first) => answers_form(first, source).into_element(),
-                None => view().into_element(),
-            }),
-            None => untracked(|| {
-                text(move || loaded.error().unwrap_or_else(|| t!("common.loading")))
-                    .text_sm()
-                    .text_color(move || theme().muted_foreground)
-                    .into_element()
-            }),
+        .child(dynamic(move || {
+            if ready.get() {
+                // Made once, then it follows the review shown: another period, or what is stored of it.
+                untracked(|| match shown.get_untracked() {
+                    Some(first) => answers_form(first, shown, waiting).into_element(),
+                    None => view().into_element(),
+                })
+            } else {
+                untracked(|| {
+                    text(move || loaded.error().unwrap_or_else(|| t!("common.loading")))
+                        .text_sm()
+                        .text_color(move || theme().muted_foreground)
+                        .into_element()
+                })
+            }
         }))
+        // A read of another period that fails is said under the form it would have replaced.
+        .child(dynamic(move || if ready.get() { loaded.error().map(error_line) } else { None }))
 }
 
-/// One box per question, made again only when the number of questions changes, never while one
-/// is typed in.
+/// One box per question, made again only when the questions change (another period, a question
+/// added), never while one is typed in.
 fn answer_rows(answers: Signal<Vec<(String, String)>>) -> impl IntoElement {
-    let count = computed(move || answers.with(Vec::len));
+    let prompts = computed(move || answers.with(|a| a.iter().map(|(prompt, _)| prompt.clone()).collect::<Vec<_>>()));
     dynamic(move || {
-        let count = count.get();
+        let prompts = prompts.get();
         untracked(|| {
-            view().gap_4().children((0..count).map(move |index| {
-                let prompt = answers.with(|a| a.get(index).map_or_default(|(p, _)| p.clone()));
+            view().gap_4().children(prompts.into_iter().enumerate().map(move |(index, prompt)| {
                 view().gap_1().child(text(prompt.clone()).text_xs().text_color(move || theme().muted_foreground)).child(
                     textarea(
                         prompt,
@@ -661,29 +664,40 @@ fn answer_rows(answers: Signal<Vec<(String, String)>>) -> impl IntoElement {
     })
 }
 
-/// The questions of one review, the discipline grade and the button that stores them.
-fn answers_form(first: Source, latest: Memo<Option<Source>>) -> impl IntoElement {
+/// Which review a form holds: its period and account. What is stored of it may change; it stays the same review.
+fn identity(review: &PeriodReview) -> (Period, NaiveDate, Option<i64>) {
+    (review.period, review.start, review.account_id)
+}
+
+/// The questions of the review shown, the discipline grade and the button that stores them. Made
+/// once: another period, or a change in what is stored, is laid into the same boxes.
+fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiting: Memo<bool>) -> impl IntoElement {
     let write = writer();
-    let answers = signal(first.review.answers.clone());
-    let grade = signal(first.review.rating);
-    let saved = signal(first.review.clone());
+    let answers = signal(first.answers.clone());
+    let grade = signal(first.rating);
+    let saved = signal(first.clone());
     // The stored review the edits are laid over (its id, once it has one).
-    let base = signal(first.review);
+    let base = signal(first);
     let busy = signal(false);
     let failure = signal(None::<String>);
     let current = move || PeriodReview { answers: answers.get(), rating: grade.get(), ..base.get() };
     let dirty = computed(move || current() != saved.get());
-    // What is stored of this review changed (this form's own save read back, another window, a sync):
-    // shown unless the trader has edits that are not saved, which are theirs.
     effect(move || {
         let Some(next) = latest.get() else { return };
         untracked(|| {
-            if !dirty.get_untracked() {
+            let other = identity(&next) != base.with(identity);
+            // Another review (another period or account) replaces the form's content. A change in what
+            // is stored of this one (its own save read back, another window, a sync) is shown unless the
+            // trader has edits that are not saved, which are theirs.
+            if other || !dirty.get_untracked() {
                 batch(|| {
-                    answers.set(next.review.answers.clone());
-                    grade.set(next.review.rating);
-                    saved.set(next.review.clone());
-                    base.set(next.review);
+                    if other {
+                        failure.set(None);
+                    }
+                    answers.set(next.answers.clone());
+                    grade.set(next.rating);
+                    saved.set(next.clone());
+                    base.set(next);
                 });
             }
         });
@@ -697,6 +711,10 @@ fn answers_form(first: Source, latest: Memo<Option<Source>>) -> impl IntoElement
             move |db| db.save_review(&review),
             move |result| {
                 busy.set(false);
+                // The form may show another period by now: what was saved is not what it holds.
+                if base.with_untracked(identity) != identity(&stored) {
+                    return;
+                }
                 match result {
                     Ok(_) => saved.set(stored),
                     Err(message) => failure.set(Some(message)),
@@ -744,7 +762,7 @@ fn answers_form(first: Source, latest: Memo<Option<Source>>) -> impl IntoElement
                     Icon::Check,
                     t!("review.save"),
                     Variant::Primary,
-                    move || dirty.get() && !busy.get(),
+                    move || dirty.get() && !busy.get() && !waiting.get(),
                     save,
                 )),
         )
@@ -752,23 +770,47 @@ fn answers_form(first: Source, latest: Memo<Option<Source>>) -> impl IntoElement
 
 // --- the standout trades ------------------------------------------------------------------------
 
+/// A row of "Lệnh nổi bật" as it is shown.
+#[derive(Debug, Clone, PartialEq)]
+struct HighlightRow {
+    kind: Highlight,
+    key: TradeKey,
+    title: String,
+    setup: String,
+    r: String,
+    net: String,
+}
+
 fn highlights_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoElement {
     let store = store();
+    // A memo: a re-read, or another period with the same standout trades, builds nothing again.
+    let rows = computed(move || {
+        let p = period.get();
+        let start = p.bounds(anchor.get()).0;
+        let snapshot = store.snapshot();
+        let trades = closed_trades(&snapshot);
+        let inside = within(&trades, p, start);
+        highlights(&inside)
+            .into_iter()
+            .map(|(kind, t)| HighlightRow {
+                kind,
+                key: t.key.clone(),
+                title: t.title.clone(),
+                setup: t.setup.clone(),
+                r: format::r_text(t.r),
+                net: if t.money { format::money(t.net, Sign::Always, &snapshot.currency) } else { "—".to_owned() },
+            })
+            .collect::<Vec<_>>()
+    });
     card(
         t!("review.highlights"),
         dynamic(move || {
-            let p = period.get();
-            let start = p.bounds(anchor.get()).0;
-            let snapshot = store.snapshot();
+            let picked = rows.get();
             untracked(|| {
-                let trades = closed_trades(&snapshot);
-                let inside = within(&trades, p, start);
-                let picked = highlights(&inside);
                 if picked.is_empty() {
                     return empty_state(t!("review.highlights_empty"), t!("review.highlights_empty_hint"))
                         .into_element();
                 }
-                let currency = snapshot.currency.clone();
                 mini_table(
                     vec![
                         Column::start(t!("review.column.trade")),
@@ -778,22 +820,18 @@ fn highlights_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl In
                     ],
                     picked
                         .into_iter()
-                        .map(|(kind, t)| {
-                            let key = t.key.clone();
-                            let r = format::r_text(t.r);
-                            let net =
-                                if t.money { format::money(t.net, Sign::Always, &currency) } else { "—".to_owned() };
+                        .map(|HighlightRow { kind, key, title, setup, r, net }| {
                             vec![
                                 view()
                                     .flex_row()
                                     .items_center()
                                     .gap_2()
                                     .child(chip(kind.label(), kind.tone()))
-                                    .child(action(t.title.clone(), Variant::Ghost, move || {
+                                    .child(action(title, Variant::Ghost, move || {
                                         nav::show_trade(key.clone());
                                     }))
                                     .into_element(),
-                                text(t.setup.clone()).text_sm().number_of_lines(1).into_element(),
+                                text(setup).text_sm().number_of_lines(1).into_element(),
                                 pnl_text(move || r.clone()).into_element(),
                                 pnl_text(move || net.clone()).into_element(),
                             ]
@@ -1117,8 +1155,8 @@ mod tests {
         let start = day("2026-11-16");
         let read = (Period::Week, start, None);
         let source = source_of(Period::Week, start, Some(&read), Some(&template), Some(2)).expect("a blank review");
-        assert_eq!(source.review.answers.len(), 4);
-        assert_eq!(source.review.account_id, Some(2));
+        assert_eq!(source.answers.len(), 4);
+        assert_eq!(source.account_id, Some(2));
         assert!(
             source_of(Period::Week, day("2026-11-23"), Some(&read), Some(&template), None).is_none(),
             "an older read"
@@ -1128,7 +1166,7 @@ mod tests {
         let stored = PeriodReview { rating: 4, ..PeriodReview::blank(&template, start, None) };
         let read = (Period::Week, start, Some(stored.clone()));
         assert_eq!(
-            source_of(Period::Week, start, Some(&read), None, None).map(|s| s.review),
+            source_of(Period::Week, start, Some(&read), None, None),
             Some(stored),
             "a stored review needs no template"
         );

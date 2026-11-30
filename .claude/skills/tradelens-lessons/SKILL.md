@@ -129,6 +129,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** on Playbook, Sửa then Lưu left the old name and description on screen, and the next Sửa opened the form with the previous data. The detail was built once inside `when(current.is_some, untracked(..))`; the save closed the form before the snapshot was read again, so it was built from the old row and never again, and "Sửa" held a clone of that old row.
 - **Check:** `an_edited_playbook_shows_its_new_data_at_once_and_opens_from_it` edits twice without leaving the page and asserts the detail, the form's fields and the database each time. Reverting `detail` to the `when` form makes it fail.
 
+### 2.4 Switching what a page shows keeps the old content until the new one is read
+- **Rule:** a part built from a `query_with` whose input the trader switches (a period, a month, an account) never goes back to a loading line between reads. Keep the last value read in a signal (`shown`), set it only when the read for the asked input arrives, and build the form once over it; the form lays another review into the same boxes (reset its drafts when *which* review it holds changes, follow re-reads only while not dirty) and rebuilds its rows only when what they are changes (the questions, not their count). Show the loading line only before the first read, a failed read under the content, and disable saving while the asked input is not read yet. A list built from the snapshot goes through a `computed` of the rows it shows.
+- **Why:** on Tổng kết, pressing Tuần/Tháng quickly made the page jump. Each switch dropped the "Câu hỏi tổng kết" form for "Đang tải…" while the next review and template were read, then built it again: the card collapsed to one line and back, and everything under it (Lệnh nổi bật) moved up and down.
+- **Check:** `switching_week_and_month_quickly_keeps_the_review_form_on_screen` (`app/tests/review_screens.rs`) watches every batch with `Headless::observe`: no "Đang tải…" text is set and the form's save button is never removed.
+
 ## 3. Headless tests
 
 - **Waiting:**
