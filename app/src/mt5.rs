@@ -261,6 +261,11 @@ impl Live {
         self.session == Session::SignedOut
     }
 
+    /// The trader signed in to it: connected, or on its way, with a card.
+    fn is_signed_in(&self) -> bool {
+        self.session == Session::SignedIn
+    }
+
     /// `Exness Demo (52012345)`, or the login and the server before the first login.
     pub(crate) fn title(&self) -> String {
         match self.info.as_ref().map(|info| info.name.trim()).filter(|name| !name.is_empty()) {
@@ -1103,9 +1108,9 @@ impl Mt5 {
                 .unwrap_or_else(|error| Err(Notice::PrepareStopped(error.to_string())));
                 // The trader may have forgotten the account, signed out of it, or started it again,
                 // meanwhile.
-                let current = self
-                    .state
-                    .with_untracked(|state| state.of_link(id).is_some_and(|live| live.session == Session::SignedIn));
+                let (current, forgotten) = self.state.with_untracked(|state| {
+                    (state.of_link(id).is_some_and(Live::is_signed_in), state.live(&account).is_none())
+                });
                 if !current {
                     self.pending.with(|Pending { by_link: pending, .. }| pending.remove(&id));
                     self.state.update(|state| {
@@ -1113,6 +1118,10 @@ impl Mt5 {
                             live.starting = false;
                         }
                     });
+                    // `forget` leaves a terminal being made ready alone: the copy just made goes now.
+                    if forgotten {
+                        self.remove_copy(&account, None);
+                    }
                     return;
                 }
                 match prepared {
@@ -1165,7 +1174,7 @@ impl Mt5 {
             state
                 .accounts
                 .iter()
-                .filter(|live| live.saved && !live.starting && live.session == Session::SignedIn)
+                .filter(|live| live.saved && !live.starting && live.is_signed_in())
                 .map(Saved::of)
                 .collect()
         });
@@ -1205,7 +1214,7 @@ impl Mt5 {
             self.stop_link(account);
         } else {
             let stopping = self.links.with(|links| links.lock().expect("lock poisoned").remove(account));
-            // A terminal still being made ready is left alone, as before it was ever started.
+            // A terminal still being made ready is removed by `start` once it is ready.
             if !starting {
                 self.remove_copy(account, stopping);
             }
@@ -1988,6 +1997,86 @@ mod tests {
             app.wait_for_within("text:/busy: - \\| error: Trình cài MetaTrader 5 đã dừng/", WAIT)
                 .expect("the failure is said once nothing is busy");
             assert!(!app.screen().shows("installs: MetaTrader"), "nothing was taken");
+        }
+    }
+
+    /// `forget` on the real engine, in the demo, pressed while the account's terminal is still
+    /// being made ready.
+    mod forgetting_while_starting {
+        use nsh_core::Size;
+        use nsh_engine::{EngineConfig, Root};
+        use nsh_testing::Headless;
+
+        use super::*;
+        use crate::ui::controls::{Variant, action, provide_root_owner};
+
+        const WAIT: Duration = Duration::from_secs(30);
+
+        fn account() -> AccountRef {
+            AccountRef::new("52012345", "Thử-Quên-Khi-Đang-Chuẩn-Bị")
+        }
+
+        /// The connection's state in words, and a button that signs in then forgets at once, while
+        /// the terminal is being made ready.
+        #[component]
+        fn ForgetWhileStarting() -> impl IntoElement {
+            crate::ui::theme::install();
+            crate::i18n::install();
+            store::provide();
+            provide_root_owner();
+            provide();
+            let mt5 = mt5();
+            // Whether the account was still being made ready when it was forgotten (a panic in the
+            // press would be swallowed by the engine: the test reads this instead).
+            let starting = signal(None::<bool>);
+            crate::i18n::translated(move || {
+                view()
+                    .gap_2()
+                    .child(text(move || {
+                        mt5.state.with(|state| {
+                            format!(
+                                "loaded: {} | demo: {} | accounts: {} | starting when forgotten: {:?}",
+                                state.loaded,
+                                state.setup.demo,
+                                state.accounts.len(),
+                                starting.get()
+                            )
+                        })
+                    }))
+                    .child(action("Đăng nhập rồi quên", Variant::Primary, move || {
+                        let account = account();
+                        let terminal = PathBuf::from("terminal64.exe");
+                        mt5.sign_in(account.clone(), terminal, "mật-khẩu", PasswordChoice::ThisRunOnly);
+                        starting.set(Some(
+                            mt5.state.with_untracked(|state| state.live(&account).is_some_and(|live| live.starting)),
+                        ));
+                        mt5.forget(&account);
+                    }))
+            })
+        }
+
+        #[test]
+        fn a_terminal_forgotten_while_it_was_made_ready_is_removed_once_ready() {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let mut db = Db::open(dir.path().join(store::DB_FILE)).expect("the database opens");
+            db.set_setting(MODE_SETTING, "memory").expect("the demo is chosen");
+            drop(db);
+            // What `prepare` copies outside the demo, made by hand: the demo makes no copy.
+            let copy = install::copy_folder(&dir.path().join("mt5").join(COPIES_DIR), &account());
+            std::fs::create_dir_all(&copy).expect("the copy's folder is made");
+            std::fs::write(copy.join("terminal64.exe"), b"MZ").expect("the copy's program is written");
+            let config = EngineConfig {
+                viewport: Size::new(px(900.0), px(400.0)),
+                data_dir: Some(dir.path().to_path_buf()),
+                ..EngineConfig::new(Root::of::<ForgetWhileStarting>())
+            };
+            let mut app = Headless::start(config).expect("the engine starts");
+            app.wait_for_within("text:/loaded: true \\| demo: true/", WAIT).expect("the settings are read");
+            app.press("role:button[Đăng nhập rồi quên]").expect("the button");
+            app.wait_for_within("text:/accounts: 0 \\| starting when forgotten: Some\\(true\\)$/", WAIT)
+                .expect("the account is forgotten while its terminal is being made ready");
+            app.wait_until("the copy being removed", WAIT, |_| !copy.exists())
+                .expect("the copy made while forgetting is removed once ready");
         }
     }
 

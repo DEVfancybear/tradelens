@@ -29,7 +29,7 @@ use crate::{
 const POLL: Duration = Duration::from_millis(400);
 
 /// File name of the database in the app's data directory.
-const DB_FILE: &str = "tradelens.db";
+pub(crate) const DB_FILE: &str = "tradelens.db";
 
 /// A counter every writer of the database bumps, shared across threads.
 #[derive(Debug, Default)]

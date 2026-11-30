@@ -63,7 +63,11 @@ fn open_data_sources(app: &mut Headless) {
 }
 
 fn sign_in(app: &mut Headless, server: &str, password: &str) {
-    app.type_text("label:Số tài khoản", LOGIN).expect("types the login");
+    sign_in_as(app, LOGIN, server, password);
+}
+
+fn sign_in_as(app: &mut Headless, login: &str, server: &str, password: &str) {
+    app.type_text("label:Số tài khoản", login).expect("types the login");
     app.type_text("label:Mật khẩu", password).expect("types the password");
     app.type_text("label:Server", server).expect("types the server");
     app.press("role:button[Đăng nhập]").expect("the sign-in button");
@@ -181,7 +185,12 @@ fn sign_out(app: &mut Headless) {
 #[test]
 fn a_saved_account_connects_by_itself_at_the_next_start_stays_kept_when_signed_out_and_goes_with_its_cross() {
     let server = "Thử-Tự-Kết-Nối";
-    let (fixture, _broker) = demo(server);
+    let (fixture, broker) = demo(server);
+    // A second account, still signed in to, that connects at each start: once it has, the start's
+    // connections are made, and the one signed out of would have been among them.
+    let other = "52012346";
+    let info = AccountInfo { server: server.to_owned(), name: "Demo Hai".to_owned(), ..AccountInfo::default() };
+    broker.add_account(other, PASSWORD, info);
     let db = fixture.db();
     let saved = || db.setting("mt5.accounts").ok().flatten().unwrap_or_default();
     {
@@ -202,16 +211,22 @@ fn a_saved_account_connects_by_itself_at_the_next_start_stays_kept_when_signed_o
         // Signing out only disconnects: the account stays kept and offered.
         wait_until("the account being kept as signed out of", || saved().contains("\"signed_out\":true"));
         assert!(saved().contains(LOGIN), "the account is still kept: {}", saved());
+        sign_in_as(&mut app, other, server, PASSWORD);
+        app.wait_for_within("Demo Hai (52012346)", WAIT).expect("the second account connects");
+        wait_until("the second account being kept", || saved().contains(other));
         open_select(&mut app, &kept_choice(server));
     }
     let mut app = start(&fixture);
     open_data_sources(&mut app);
     app.wait_for_within(SELECT, WAIT).expect("the account signed out of is still offered");
-    let connected = app.wait_until("the account connecting by itself", std::time::Duration::from_secs(3), |s| {
-        s.shows("MT5 · đã kết nối")
-    });
-    assert!(connected.is_err(), "an account signed out of does not connect at the next start");
-    assert!(app.screen().shows("Chưa có tài khoản MT5 nào kết nối."), "nor gets a card");
+    app.wait_for_within("Demo Hai (52012346)", WAIT).expect("the account still signed in to has its card");
+    app.wait_for_within("Đã kết nối", WAIT).expect("and connects by itself at the start");
+    // The start connected the accounts kept in one go: one signed out of would have its card by now.
+    let screen = app.screen();
+    assert!(
+        !screen.shows("Demo Thử (52012345)") && !screen.shows(&format!("{LOGIN} · {server}")),
+        "an account signed out of neither connects at the next start nor gets a card"
+    );
 
     // Only the ✕ of its row forgets it.
     app.on_dialog(|dialog| {
@@ -222,7 +237,9 @@ fn a_saved_account_connects_by_itself_at_the_next_start_stays_kept_when_signed_o
     open_select(&mut app, &kept_choice(server));
     app.press(&format!("label:Xoá tài khoản đã lưu {}", kept_choice(server))).expect("the ✕ of the account");
     wait_until("the account being forgotten", || !saved().contains(LOGIN));
-    app.wait_until("the select going", WAIT, |s| !s.shows(SELECT)).expect("nothing is offered any more");
+    let gone = format!("text:{}", kept_choice(server));
+    app.wait_until("its choice going", WAIT, |s| !s.shows(&gone)).expect("the account is not offered any more");
+    assert!(saved().contains(other), "the other account stays kept: {}", saved());
 }
 
 #[test]
