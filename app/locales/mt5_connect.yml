@@ -37,6 +37,9 @@ mt5_connect.blocked.demo_busy:
 mt5_connect.blocked.not_windows:
   vi: "Kết nối MT5 chỉ chạy trên Windows."
   en: "The MT5 connection only runs on Windows."
+mt5_connect.blocked.not_on_macos:
+  vi: "Kết nối MT5 không hỗ trợ trên macOS."
+  en: "The MT5 connection is not supported on macOS."
 mt5_connect.blocked.busy:
   vi: "Đang cài đặt hoặc kiểm tra máy, chờ xong rồi đăng nhập."
   en: "Installing or checking the machine; sign in once it is done."

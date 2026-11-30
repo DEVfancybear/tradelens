@@ -28,6 +28,9 @@ mt5.busy.recheck:
 mt5.notice.not_windows:
   vi: "Kết nối MT5 chỉ chạy trên Windows (gói Python MetaTrader5 chỉ có cho Windows)."
   en: "The MT5 connection only runs on Windows (the MetaTrader5 Python package only exists for Windows)."
+mt5.notice.not_on_macos:
+  vi: "Kết nối MT5 trực tiếp không hỗ trợ trên macOS: gói Python MetaTrader5 của MetaQuotes chỉ có cho Windows. Trên Mac, xuất báo cáo trong MetaTrader 5 (History → Report) rồi dùng “Import báo cáo MT5” ở Nguồn dữ liệu."
+  en: "The direct MT5 connection is not supported on macOS: MetaQuotes' MetaTrader5 Python package only exists for Windows. On a Mac, export a report in MetaTrader 5 (History → Report) and use “Import MT5 report” in Data sources."
 mt5.notice.checking_machine:
   vi: "Đang kiểm tra Python và MetaTrader 5 trên máy…"
   en: "Checking Python and MetaTrader 5 on this machine…"
