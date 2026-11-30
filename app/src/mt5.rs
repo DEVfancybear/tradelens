@@ -2030,11 +2030,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         let account = AccountRef::new("52012345", "Demo");
         let copy = install::copy_folder(dir.path(), &account);
-        std::fs::create_dir_all(&copy).expect("the copy's folder is made");
-        let program = copy.join("terminal64.exe");
-        std::fs::write(&program, b"MZ").expect("the copy's program is written");
+        // A file of the copy that is no program: a `terminal64.exe` written by a test is what an
+        // antivirus scans and holds for longer than any test waits (lesson 5.1).
+        let file = copy.join("config").join("servers.dat");
+        std::fs::create_dir_all(copy.join("config")).expect("the copy's folders are made");
+        std::fs::write(&file, b"servers").expect("the copy's file is written");
         // Opened without sharing, as an antivirus scanning it or a terminal still exiting holds it.
-        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&program).expect("the program is held");
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).expect("the file is held");
         let release = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(1));
             drop(held);
@@ -2107,8 +2109,10 @@ mod tests {
             drop(db);
             // What `prepare` copies outside the demo, made by hand: the demo makes no copy.
             let copy = install::copy_folder(&dir.path().join("mt5").join(COPIES_DIR), &account());
-            std::fs::create_dir_all(&copy).expect("the copy's folder is made");
-            std::fs::write(copy.join("terminal64.exe"), b"MZ").expect("the copy's program is written");
+            // No `terminal64.exe` in it: a program a test writes is what an antivirus scans and holds,
+            // longer than the removal tries, when the machine is busy (lesson 5.1).
+            std::fs::create_dir_all(copy.join("config")).expect("the copy's folders are made");
+            std::fs::write(copy.join("config").join("servers.dat"), b"servers").expect("the copy's file is written");
             let config = EngineConfig {
                 viewport: Size::new(px(900.0), px(400.0)),
                 data_dir: Some(dir.path().to_path_buf()),
@@ -2119,8 +2123,14 @@ mod tests {
             app.press("role:button[Đăng nhập rồi quên]").expect("the button");
             app.wait_for_within("text:/accounts: 0 \\| starting when forgotten: Some\\(true\\)$/", WAIT)
                 .expect("the account is forgotten while its terminal is being made ready");
-            app.wait_until("the copy being removed", WAIT, |_| !copy.exists())
-                .expect("the copy made while forgetting is removed once ready");
+            // A folder going is no change on screen, and `wait_until` looks again only when the
+            // screen changes: it looked once, before the removal, and waited out its time. The engine
+            // runs a moment at a time and the folder is looked at after each.
+            let started = std::time::Instant::now();
+            while copy.exists() {
+                assert!(started.elapsed() < WAIT, "the copy made while forgetting is removed once ready");
+                app.wait(Duration::from_millis(100)).expect("the engine runs");
+            }
         }
     }
 
