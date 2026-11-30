@@ -34,15 +34,44 @@ Bộ cài chưa ký số nên Windows SmartScreen có thể cảnh báo (Thông 
   Ed25519 lấy từ `releases/latest/download/latest.json` của GitHub Releases (`"updater"` trong `app/nsh.json`).
   Bản chạy từ mã nguồn (`cargo run`, bản debug) chỉ kiểm tra khi bấm nút và chỉ trang phát hành, không thay exe.
 - Phát hành: tăng `version` ở `Cargo.toml` (`[workspace.package]`) **và** `app/nsh.json` cho bằng nhau, rồi đẩy tag
-  `v<version>` (vd. `v0.4.1`, không có tiền tố khác). `.github/workflows/release.yml` từ chối tag lệch phiên bản, chạy
-  `nsh package --target windows` (ra `TradeLens-<version>-windows-x86_64.zip`), `nsh update-manifest` (ra `latest.json`,
-  `latest.json.sig`) và `gh release create`. Draft và prerelease không được app đề nghị.
+  `v<version>` (vd. `v0.4.1`, không có tiền tố khác). `.github/workflows/release.yml` từ chối tag lệch phiên bản, build
+  song song job `windows` (`nsh package --target windows`, ra `TradeLens-<version>-windows-x86_64.zip` và
+  `TradeLens-setup.exe`) và job `macos` (`nsh package --target macos --arch universal`, ra `TradeLens.app` một file chạy
+  cho cả chip Apple lẫn Intel, cùng một archive dưới hai tên `TradeLens-<version>-macos-aarch64.tar.gz` và
+  `…-macos-x86_64.tar.gz` theo hai platform của updater, rồi đóng `TradeLens-macos.dmg`). Job `publish` gộp archive
+  của cả hai vào **một** `latest.json` đã ký (`nsh update-manifest`, ra `latest.json`, `latest.json.sig`), kiểm có đủ
+  `windows-x86_64`, `macos-aarch64`, `macos-x86_64`, rồi `gh release create`. Một nền tảng build hỏng thì không phát
+  hành gì. Draft và prerelease không được app đề nghị. Chạy tay (Actions › Release › Run workflow) thì build, kiểm và
+  ghi manifest nhưng không phát hành: dùng để thử bản macOS mà không cần tag.
 - Khoá ký (đã làm 26/11/2026): `nsh keygen keys/update` tạo cặp khoá; `keys/update.pub` nằm ở `"updater": { "publicKey" }`
   của `app/nsh.json`, `keys/update.secret` ở secret `TRADELENS_UPDATE_SIGNING_KEY` của repo (thư mục `keys/` không vào
   git; giữ bản sao file secret ở nơi an toàn, mất nó thì các bản sau không ký được). App nhận chỉ `latest.json` có chữ ký
   của khoá này; workflow từ chối phát hành khi thiếu secret ký.
 - Workflow đã chạy thật cho v0.1.0: trên runner Windows có Inno Setup nên `nsh package` ra cả `TradeLens-setup.exe`.
   Secret OAuth hiện có Google; chưa có `TRADELENS_MICROSOFT_CLIENT_ID` nên bản phát hành chưa đăng nhập OneDrive được.
+
+## Bản macOS (làm sớm cho v1.0)
+
+- Phát hành cùng bản Windows từ cùng tag (xem "Tự cập nhật"). Cần macOS 14 trở lên (mức tối thiểu của NSH). Người dùng
+  tải `releases/latest/download/TradeLens-macos.dmg`, kéo app vào Applications; hướng dẫn mở lần đầu ở README.
+- Kết nối MT5 trực tiếp chỉ chạy trên Windows (gói Python `MetaTrader5` không có cho macOS). Trên Mac, thẻ Kết nối MT5
+  báo "không hỗ trợ trên macOS" (`mt5.notice.not_on_macos`, `mt5_connect.blocked.not_on_macos`), chỉ sang Import báo
+  cáo MT5, và không hiện nút kiểm tra/cài đặt. Token đám mây và mật khẩu nằm trong Keychain (`Env::token_store`).
+- **Ký và notarize (chưa có chứng chỉ):** không có secret Apple thì `nsh package` ký ad hoc, workflow vẫn phát hành và
+  cảnh báo; Gatekeeper chặn lần mở đầu, người dùng phải cho phép một lần (README). Bản cập nhật tự động vẫn chạy: updater
+  chỉ đòi `codesign` chấp nhận chữ ký, chữ ký ad hoc đạt. Để Gatekeeper mở thẳng, chủ tài khoản Apple Developer Program
+  (99 USD/năm) tạo các secret của repo:
+  - `APPLE_CERTIFICATE`: chứng chỉ **Developer ID Application** kèm khoá riêng, xuất từ Keychain Access thành `.p12`,
+    lưu dạng base64 (`base64 -i certificate.p12 | pbcopy`); `APPLE_CERTIFICATE_PASSWORD`: mật khẩu của file `.p12`.
+    Có hai secret này thì workflow nhập chứng chỉ vào keychain tạm, `nsh package --sign "Developer ID Application: …"`
+    (Hardened Runtime, timestamp) và ký `.dmg`.
+  - `APPLE_ID` (Apple ID của tài khoản developer), `APPLE_TEAM_ID` (Team ID 10 ký tự, ở developer.apple.com ›
+    Membership), `APPLE_APP_PASSWORD` (mật khẩu dành riêng cho ứng dụng, tạo ở account.apple.com › Đăng nhập và bảo
+    mật). Có thêm ba secret này thì app được notarize (`scripts/notarize-macos.sh`, `xcrun notarytool`), staple, đóng
+    lại archive cập nhật từ app đã staple, rồi `.dmg` cũng được notarize và staple. Thiếu thì chỉ ký, cảnh báo, không
+    notarize.
+  - Có chứng chỉ rồi thì sửa đoạn "chưa được Apple ký" trong README.
+- Chưa kiểm trên máy Mac thật: build universal của app Rust, chạy app, tự cập nhật từ bản ad hoc sang bản sau.
 
 ## Đã làm trong v0.4: kết nối MT5 (copier chưa làm)
 
