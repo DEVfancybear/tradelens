@@ -983,13 +983,24 @@ fn name_button(row: ReadSignal<Property>) -> impl IntoElement {
         }))
 }
 
+/// The popover's content, as the design orders it: name, what a property of the trader's has, hide,
+/// then delete. A built-in maps to a typed field of the journal that the statistics read
+/// (`form::FormLayout::remove` refuses it), so it has no delete: a line says to hide it instead.
 fn popover_panel(list: Handle, row: ReadSignal<Property>, open: Signal<bool>) -> impl IntoElement {
     let field = row.with_untracked(|p| p.field.clone());
     let rename_field = field.clone();
     let hide_field = field.clone();
-    let body = match &field {
-        FieldRef::Custom(key) => custom_panel(list, key.clone(), row, open).into_element(),
-        FieldRef::Builtin(_) => view().into_element(),
+    let (body, footer) = match &field {
+        FieldRef::Custom(key) => {
+            (custom_panel(list, key.clone(), open).into_element(), delete_action(list, row, open).into_element())
+        }
+        FieldRef::Builtin(_) => (
+            view().into_element(),
+            text(t!("ui.properties.builtin_kept"))
+                .text_xs()
+                .text_color(move || theme().muted_foreground)
+                .into_element(),
+        ),
     };
     panel()
         .child(commit_field(
@@ -1003,6 +1014,29 @@ fn popover_panel(list: Handle, row: ReadSignal<Property>, open: Signal<bool>) ->
             open.set(false);
             list.hide(&hide_field);
         }))
+        .child(footer)
+}
+
+/// "Xoá thuộc tính": asks first, from the press, then archives the definition and takes the row out
+/// of the form. The question and the save are tasks of the list's owner: the row and its popover
+/// leave the screen with the property (lesson 1.2).
+fn delete_action(list: Handle, row: ReadSignal<Property>, open: Signal<bool>) -> impl IntoElement {
+    let field = row.with_untracked(|p| p.field.clone());
+    action_icon(Icon::Trash, t!("ui.properties.delete"), Variant::Destructive, move || {
+        let field = field.clone();
+        let name = row.with_untracked(|p| p.label.clone());
+        confirm_then(
+            list.owner(),
+            t!("ui.properties.delete_title", name = name),
+            t!("ui.properties.delete_body"),
+            t!("ui.properties.delete"),
+            move || {
+                // The popover may have been built again while the question was open.
+                open.try_set(false);
+                list.delete(&field);
+            },
+        );
+    })
 }
 
 /// The frame of a popover.
@@ -1019,8 +1053,8 @@ fn panel() -> View {
         .shadow_lg()
 }
 
-/// What only a property of the trader's has: its kind, options, flags, duplicate and delete.
-fn custom_panel(list: Handle, key: String, row: ReadSignal<Property>, open: Signal<bool>) -> impl IntoElement {
+/// What only a property of the trader's has besides delete: its kind, options, flags and duplicate.
+fn custom_panel(list: Handle, key: String, open: Signal<bool>) -> impl IntoElement {
     let slot = Slot::new(list, key);
     let def = move || list.def(&slot.key());
     let kind_of = move || def().map_or(FieldKind::Text, |d| d.kind);
@@ -1028,7 +1062,6 @@ fn custom_panel(list: Handle, key: String, row: ReadSignal<Property>, open: Sign
     // that only depend on its kind, under the hand that is typing in them.
     let kind = computed(kind_of);
     let flag = move |pick: fn(&FieldDef) -> bool| def().is_some_and(|d| pick(&d));
-    let delete_field = row.with_untracked(|p| p.field.clone());
     view()
         .gap_3()
         .child(
@@ -1102,21 +1135,6 @@ fn custom_panel(list: Handle, key: String, row: ReadSignal<Property>, open: Sign
         .child(action_icon(Icon::Document, t!("ui.properties.duplicate"), Variant::Ghost, move || {
             open.set(false);
             list.duplicate(&slot.key());
-        }))
-        .child(action_icon(Icon::Trash, t!("ui.properties.delete"), Variant::Ghost, move || {
-            let field = delete_field.clone();
-            let name = row.with_untracked(|p| p.label.clone());
-            confirm_then(
-                list.owner(),
-                t!("ui.properties.delete_title", name = name),
-                t!("ui.properties.delete_body"),
-                t!("ui.properties.delete"),
-                move || {
-                    // The popover may have been built again while the question was open.
-                    open.try_set(false);
-                    list.delete(&field);
-                },
-            );
         }))
 }
 
@@ -1514,6 +1532,35 @@ mod tests {
         app.press("label:1 thuộc tính ẩn").expect("the hidden line expands");
         app.press("label:Hiện Tổng kết cuối ngày").expect("show it again");
         app.wait_for("order Kế hoạch ngày|Tổng kết cuối ngày|Tâm trạng|Khung vào lệnh|Ghi chú riêng").expect("back");
+    }
+
+    #[test]
+    fn a_property_of_the_traders_is_deleted_from_its_popover_after_asking() {
+        let mut app = start();
+        app.on_dialog(|dialog| {
+            let title = dialog.title.clone().unwrap_or_default();
+            assert!(title.contains("“Ghi chú riêng”"), "{title}");
+            DialogAnswer::Press("Xoá thuộc tính".to_owned())
+        });
+        app.press("label:Sửa thuộc tính Ghi chú riêng").expect("the name opens the popover");
+        app.press("role:button[Xoá thuộc tính]").expect("the popover deletes it");
+        app.wait_until("the property leaving the form", Duration::from_secs(3), |screen| {
+            screen.texts().contains(&"order Kế hoạch ngày|Tổng kết|Tâm trạng|Khung vào lệnh")
+        })
+        .expect("the deleted property is out of the form");
+    }
+
+    #[test]
+    fn a_built_in_offers_hiding_and_says_why_it_cannot_be_deleted() {
+        let mut app = start();
+        app.press("label:Sửa thuộc tính Tổng kết").expect("the name opens the popover");
+        app.wait_for("role:button[Ẩn khỏi form]").expect("a built-in can be hidden");
+        assert!(
+            app.screen().matches("text:/Thuộc tính có sẵn không xoá được/") == Ok(true),
+            "{:?}",
+            app.screen().texts()
+        );
+        assert_ne!(app.screen().matches("role:button[Xoá thuộc tính]"), Ok(true), "a built-in has no delete");
     }
 
     #[test]
