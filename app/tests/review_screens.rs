@@ -358,6 +358,13 @@ fn a_missed_trade_is_recorded_with_its_reason() {
     assert_eq!(stored.notes, "Đợi thêm nến xác nhận");
     app.wait_for("Lệnh bỏ lỡ · 1 gần nhất / 1").expect("the table counts it");
     assert_eq!(fixture.db().search("nen xac nhan", 5).expect("searches").len(), 1, "its notes are searchable");
+
+    // Picked again in the table, it opens in the form to be edited.
+    let time = format!("role:button[{}]", tradelens_core::time::naive(stored.seen_at).format("%d/%m %H:%M"));
+    app.wait_for_within(&time, WAIT).expect("its time is a button");
+    app.press(&time).expect("the row is picked");
+    app.wait_for_within("Sửa lệnh bỏ lỡ", WAIT).expect("the form edits it");
+    app.wait_for_within("role:button[Xoá]", WAIT).expect("a stored trade can be deleted from its form");
 }
 
 #[test]

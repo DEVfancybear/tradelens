@@ -73,6 +73,11 @@ const BLOCKED_REASON: &str = "limit_reached";
 /// How many of the latest missed trades the table lists.
 const LISTED: usize = 25;
 
+/// The narrowest the column of the two tables gets, in points: the latest missed trades' seven columns
+/// (`mini_table`: a first column of at least 120 and six of 96, 12 apart, 8 in from each side) inside
+/// the card's 20 of padding. Narrower, the form goes under the tables.
+const TABLES_MIN_WIDTH: f32 = 830.0;
+
 /// The `seen_at` format typed in the form.
 const SEEN_FORMAT: &str = "%d/%m/%Y %H:%M";
 
@@ -105,12 +110,23 @@ pub(crate) fn missed() -> impl IntoElement {
     let presses = signal(0_u32);
     // The tile last pressed: the table lists only the missed trades behind it.
     let narrowed = signal(None::<Narrowed>);
+    // The column of the form: in a narrow window it sits under the tables, out of sight.
+    let form_box = element_ref();
+    // Opens a missed trade in the form and scrolls the form into sight once it is drawn: the trader
+    // read a press on a row whose form opened below the window as doing nothing.
+    let pick = move |trade: MissedTrade| {
+        editing.set(Some(trade));
+        spawn(async move {
+            next_frame().await;
+            form_box.reveal(RevealOptions::default().vertical(ScrollAlignment::Nearest));
+        });
+    };
     let picked = global::<Picked>();
     effect(move || {
         let Some(id) = picked.get().0 else { return };
         let Some(all) = list.value() else { return };
         if let Some(found) = all.iter().find(|m| m.id == id) {
-            editing.set(Some(found.clone()));
+            pick(found.clone());
         }
         untracked(|| picked.set(Picked(None)));
     });
@@ -145,12 +161,12 @@ pub(crate) fn missed() -> impl IntoElement {
                     .child(
                         view()
                             .flex_1()
-                            .min_w(px(560.0))
+                            .min_w(px(TABLES_MIN_WIDTH))
                             .gap_6()
-                            .child(latest_card(list, reasons, editing, narrowed))
+                            .child(latest_card(list, reasons, pick, narrowed))
                             .child(reasons_card(list, reasons)),
                     )
-                    .child(view().w(px(400.0)).child(dynamic(move || {
+                    .child(view().w(px(400.0)).element_ref(&form_box).child(dynamic(move || {
                         let draft = editing.get();
                         untracked(|| form(draft, editing, reasons, symbol_field, fresh).into_element())
                     }))),
@@ -272,7 +288,7 @@ fn top_reason(summary: &MissedSummary, catalog: &[CatalogItem]) -> (String, usiz
 fn latest_card(
     list: Reading<Vec<MissedTrade>>,
     reasons: Reading<Vec<CatalogItem>>,
-    editing: Signal<Option<MissedTrade>>,
+    pick: impl Fn(MissedTrade) + Copy + 'static,
     narrowed: Signal<Option<Narrowed>>,
 ) -> impl IntoElement {
     let store = store();
@@ -344,8 +360,7 @@ fn latest_card(
                             let blocked = m.reason.as_deref() == Some(BLOCKED_REASON);
                             let row = m.clone();
                             vec![
-                                action(short_seen(m.seen_at), Variant::Ghost, move || editing.set(Some(row.clone())))
-                                    .into_element(),
+                                action(short_seen(m.seen_at), Variant::Ghost, move || pick(row.clone())).into_element(),
                                 text(m.symbol.clone()).text_sm().into_element(),
                                 chip(m.side.label(), if m.side == Side::Long { Tone::Profit } else { Tone::Loss })
                                     .into_element(),

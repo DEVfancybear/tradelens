@@ -98,6 +98,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** the line breaker may break after the sign of `-$19,954.51` (and of `+$…`: `-`/`+` then `$`). With `number_of_lines(1)` the line kept was the sign alone: in a narrower window the Net P/L and Max drawdown tiles of Tổng quan showed just "-".
 - **Check:** on the real app, narrow the window to about 1370 px wide (tiles about 160 px) and read the negative figures of Tổng quan: whole, slightly smaller.
 
+### 1.15 NSH items do not shrink: say `flex_shrink(1.0)` where `min_w(0)` should take effect
+- **Rule:** NSH's default `flex_shrink` is 0 (as React Native's), unlike CSS. An item meant to narrow below its content (a chip, a text that ends in an ellipsis) needs `.flex_shrink(1.0)` as well as `.min_w(px(0.0))`, on the frame and on the text inside. A column of a table that holds a press target gets a minimum width, never `min_w(0)` with `flex_1`.
+- **Why:** the reason chip of Lệnh bỏ lỡ ("Chần chừ, chờ xác nhận quá lâu") ran over the "Nếu đã vào" column though `chip` had `min_w(0)`. At about 1400 px the first column of `mini_table` (flex 1, basis 0, min 0) shrank to nothing; the time button that opens a missed trade for editing ran under the Symbol cell, which took its presses ("không chọn lại để sửa được"). Where the window was narrower, the form opened under the tables, out of sight: picking a row now `reveal`s the form.
+- **Check:** `a_missed_trade_is_recorded_with_its_reason` presses the time of the row and waits for "Sửa lệnh bỏ lỡ"; a press on a covered target fails with "is covered: a press there reaches …".
+
 ## 2. Typing lost when data is read again
 
 - **Rule:**

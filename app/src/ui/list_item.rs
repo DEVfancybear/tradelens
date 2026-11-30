@@ -58,6 +58,10 @@ impl Column {
 /// Width of every column but the first, in points.
 const CELL_WIDTH: f32 = 96.0;
 
+/// The narrowest the first column gets, in points: room for a time (`22/05 04:15`) as a button. Left
+/// to shrink to nothing, its content ran under the next cell, which took its presses.
+const FIRST_MIN_WIDTH: f32 = 120.0;
+
 /// A small table of `rows` of cells under the `columns`' headings: for a handful of rows that
 /// need no scrolling or sorting. A row with fewer cells than there are columns leaves the rest empty.
 pub(crate) fn mini_table(columns: Vec<Column>, rows: Vec<Vec<AnyElement>>) -> impl IntoElement {
@@ -86,7 +90,9 @@ pub(crate) fn mini_table(columns: Vec<Column>, rows: Vec<Vec<AnyElement>>) -> im
 /// One cell: the first column grows, the others have a width; `side` places the content.
 fn cell(at: usize, side: Side, content: impl IntoElement) -> View {
     let cell = view().flex_row().items_center().child(content);
-    let cell = if at == 0 { cell.flex_1().min_w(px(0.0)) } else { cell.w(px(CELL_WIDTH)) };
+    // A cell never draws over its neighbour: what does not fit is cut (a chip shrinks to an ellipsis).
+    let cell = cell.overflow_hidden();
+    let cell = if at == 0 { cell.flex_1().min_w(px(FIRST_MIN_WIDTH)) } else { cell.w(px(CELL_WIDTH)) };
     match side {
         Side::Start => cell.justify_start(),
         Side::End => cell.justify_end(),
