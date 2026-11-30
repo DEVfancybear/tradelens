@@ -702,6 +702,28 @@ pub(crate) fn folder() -> Option<PathBuf> {
 /// The folder, under the connection's, of the portable copy the app makes for each account.
 const COPIES_DIR: &str = "terminals";
 
+/// How many times removing a portable copy is tried before it is given up, and how long apart. On
+/// Windows a file just written or just closed (the terminal that has only now exited, an antivirus
+/// scanning a new `terminal64.exe`) is held for a moment and the first removal fails.
+const REMOVE_TRIES: u32 = 20;
+const REMOVE_RETRY_AFTER: Duration = Duration::from_millis(500);
+
+/// Removes the portable copy of `account` under `root`, trying again while Windows holds a file of it.
+/// Runs on a blocking thread: it sleeps between tries.
+fn remove_copy_retrying(root: &Path, account: &AccountRef) -> std::io::Result<()> {
+    let mut tried = 1;
+    loop {
+        match install::remove_copy(root, account) {
+            Err(error) if tried < REMOVE_TRIES => {
+                log::debug!("mt5: the portable terminal is held ({error}), trying again");
+                tried += 1;
+                std::thread::sleep(REMOVE_RETRY_AFTER);
+            }
+            done => return done,
+        }
+    }
+}
+
 /// The portable copy of each account kept (and not being forgotten), with the account as the
 /// settings keep it, once each: what the trader may choose to fill in an account's login and
 /// server. `files` is the connection's [`folder`].
@@ -1441,7 +1463,7 @@ impl Mt5 {
                     if let Some(link) = stopping {
                         link.stop_and_wait();
                     }
-                    install::remove_copy(&folder.join(COPIES_DIR), &account)
+                    remove_copy_retrying(&folder.join(COPIES_DIR), &account)
                 })
                 .await;
                 if let Ok(Err(error)) = removed {
@@ -1998,6 +2020,28 @@ mod tests {
                 .expect("the failure is said once nothing is busy");
             assert!(!app.screen().shows("installs: MetaTrader"), "nothing was taken");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_held_for_a_moment_is_removed_once_it_is_let_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let account = AccountRef::new("52012345", "Demo");
+        let copy = install::copy_folder(dir.path(), &account);
+        std::fs::create_dir_all(&copy).expect("the copy's folder is made");
+        let program = copy.join("terminal64.exe");
+        std::fs::write(&program, b"MZ").expect("the copy's program is written");
+        // Opened without sharing, as an antivirus scanning it or a terminal still exiting holds it.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&program).expect("the program is held");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            drop(held);
+        });
+        remove_copy_retrying(dir.path(), &account).expect("the copy is removed once it is let go");
+        release.join().expect("the holder ends");
+        assert!(!copy.exists(), "the copy is gone");
     }
 
     /// `forget` on the real engine, in the demo, pressed while the account's terminal is still
