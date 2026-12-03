@@ -188,13 +188,9 @@ pub(crate) fn breakdown_table<N: Into<SharedString>>(
                             figures(widths)
                                 .child(cell(row.trades, widths.trades))
                                 .child(cell(row.win_rate, widths.win_rate))
-                                .child(
-                                    view()
-                                        .w(px(widths.net))
-                                        .flex_shrink_0()
-                                        .items_end()
-                                        .child(pnl_text(move || net.clone()).text_sm().number_of_lines(1)),
-                                )
+                                .child(view().w(px(widths.net)).flex_shrink_0().child(
+                                    pnl_text(move || net.clone()).text_sm().number_of_lines(1).w_full().text_right(),
+                                ))
                                 .child(cell(row.profit_factor, widths.profit_factor))
                                 .child(cell(row.avg_r, widths.avg_r)),
                         )

@@ -313,15 +313,16 @@ fn day_card(selected: Signal<Option<NaiveDate>>) -> impl IntoElement {
                         )
                         .child(text(symbol).flex_1().text_sm().font_weight(FontWeight::SEMIBOLD).number_of_lines(1))
                         .child(chip(side, tone))
+                        // A figure takes its column's whole width, right-aligned: sized to its
+                        // content (`items_end`), it had no room to shrink into and showed `+`.
                         .child(
                             view()
                                 .w(px(if money.is_some() { 56.0 } else { 92.0 }))
-                                .items_end()
-                                .child(pnl_text(move || r.clone()).text_xs()),
+                                .child(pnl_text(move || r.clone()).text_xs().w_full().text_right()),
                         )
-                        .children(
-                            money.map(|money| view().w(px(92.0)).items_end().child(pnl_text(move || money.clone()))),
-                        )
+                        .children(money.map(|money| {
+                            view().w(px(92.0)).child(pnl_text(move || money.clone()).w_full().text_right())
+                        }))
                 });
                 view()
                     .gap_3()
