@@ -190,6 +190,16 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **An MT5 HTML report is read as the browser shows it:** cells with `class="hidden"` are dropped
   (`mt5_html.rs`). Newer terminal builds add a hidden Cost column to Deals (after Order) and a hidden
   `colspan="8"` cell to Positions.
+- **A spreadsheet keeps what the HTML hides:** an XLSX of a newer report has the Cost column as a
+  plain column, so a deal row has 11 cells after its type instead of 10. `table.rs` tells the three
+  layouts (no Fee, Fee, Fee and Cost) apart by that width (`Layout::of`); a spreadsheet pads rows to the
+  sheet's width, so past 10 cells the layout whose Balance column adds up wins (a note typed beside a
+  report is not a Cost column). Why: read as the Fee
+  layout, every money column from Commission on moved one cell: the commission became the fee, the
+  profit 0, the balance the comment, and the trader's balance read $0.18 instead of $19,388.82, with
+  no error. Check: `mt5_en_hedge_cost.xlsx` in `crates/core/tests/import.rs` and
+  `reads_a_report_with_the_cost_column`. A new column in a report needs a fixture in every format
+  the terminal writes, not only the one a trader sent.
   - **Why:** the Cost column shifted every money column by one: profit was read from Swap (0), the
     deposit from Profit, so Tổng quan showed 0 wins, a $200 start and −99.9%. The fixtures, written by
     an older generator, had no such cell, so every test passed.

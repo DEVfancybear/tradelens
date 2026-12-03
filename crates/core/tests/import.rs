@@ -26,13 +26,16 @@ const HIDDEN_CELLS_HTML: &str = "mt5_en_hedge_hidden.html";
 const ENGLISH_XLSX: &str = "mt5_en_hedge.xlsx";
 /// The same report with every cell written as text.
 const ENGLISH_XLSX_TEXT: &str = "mt5_en_hedge_text.xlsx";
+/// The newer builds' report as a spreadsheet, which keeps the cells the HTML hides: a Cost
+/// column in Deals and an empty block in each row of Positions.
+const COST_XLSX: &str = "mt5_en_hedge_cost.xlsx";
 /// The same report with Russian titles (UTF-16 LE).
 const RUSSIAN_HTML: &str = "mt5_ru_hedge.html";
 /// The same report with Vietnamese titles, UTF-8 and sloppy uppercase markup.
 const VIETNAMESE_HTML: &str = "mt5_vi_hedge.html";
 
-const ALL: [&str; 6] =
-    [ENGLISH_HTML, HIDDEN_CELLS_HTML, ENGLISH_XLSX, ENGLISH_XLSX_TEXT, RUSSIAN_HTML, VIETNAMESE_HTML];
+const ALL: [&str; 7] =
+    [ENGLISH_HTML, HIDDEN_CELLS_HTML, ENGLISH_XLSX, ENGLISH_XLSX_TEXT, COST_XLSX, RUSSIAN_HTML, VIETNAMESE_HTML];
 
 /// The GBPUSD position that pays a fee, held over two nights.
 const GBPUSD_POSITION: i64 = 91_000_006;
@@ -45,7 +48,8 @@ fn path(name: &str) -> PathBuf {
 
 fn load(name: &str) -> DealBatch {
     let (format, batch) = import::read_file(&path(name)).unwrap_or_else(|e| panic!("{name} should import: {e}"));
-    let expected = if matches!(name, ENGLISH_XLSX | ENGLISH_XLSX_TEXT) { Format::Mt5Xlsx } else { Format::Mt5Html };
+    let expected =
+        if matches!(name, ENGLISH_XLSX | ENGLISH_XLSX_TEXT | COST_XLSX) { Format::Mt5Xlsx } else { Format::Mt5Html };
     assert_eq!(format, expected, "format of {name}");
     batch
 }
@@ -153,7 +157,7 @@ fn stops_and_targets_come_from_the_positions_table() {
 #[test]
 fn html_and_xlsx_of_the_same_report_make_equal_batches() {
     let html = load(ENGLISH_HTML);
-    for name in [HIDDEN_CELLS_HTML, ENGLISH_XLSX, ENGLISH_XLSX_TEXT, RUSSIAN_HTML, VIETNAMESE_HTML] {
+    for name in [HIDDEN_CELLS_HTML, ENGLISH_XLSX, ENGLISH_XLSX_TEXT, COST_XLSX, RUSSIAN_HTML, VIETNAMESE_HTML] {
         assert!(load(name) == html, "{name} reads differently from {ENGLISH_HTML}");
     }
 }
