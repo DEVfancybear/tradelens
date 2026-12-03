@@ -193,25 +193,25 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   - Column roles are inferred from content: no column-mapping screen, no hardcoded column names.
   - It reads the `.zip` directly (`*_all.csv`; file names with broken encoding are ignored).
   - The user rejected both of the alternatives.
-- **An MT5 HTML report is read as the browser shows it:** cells with `class="hidden"` are dropped
-  (`mt5_html.rs`). Newer terminal builds add a hidden Cost column to Deals (after Order) and a hidden
-  `colspan="8"` cell to Positions.
-- **A spreadsheet keeps what the HTML hides:** an XLSX of a newer report has the Cost column as a
-  plain column, so a deal row has 11 cells after its type instead of 10. `table.rs` tells the three
-  layouts (no Fee, Fee, Fee and Cost) apart by that width (`Layout::of`); a spreadsheet pads rows to the
-  sheet's width, so past 10 cells the layout whose Balance column adds up wins (a note typed beside a
-  report is not a Cost column). Why: read as the Fee
-  layout, every money column from Commission on moved one cell: the commission became the fee, the
-  profit 0, the balance the comment, and the trader's balance read $0.18 instead of $19,388.82, with
-  no error. Check: `mt5_en_hedge_cost.xlsx` in `crates/core/tests/import.rs` and
-  `reads_a_report_with_the_cost_column`. A new column in a report needs a fixture in every format
-  the terminal writes, not only the one a trader sent.
-  - **Why:** the Cost column shifted every money column by one: profit was read from Swap (0), the
-    deposit from Profit, so Tổng quan showed 0 wins, a $200 start and −99.9%. The fixtures, written by
-    an older generator, had no such cell, so every test passed.
-  - **Check:** `mt5_en_hedge_hidden.html` (generated with `Build::HiddenCells`) is in `ALL` of
-    `crates/core/tests/import.rs`. When a user's report reads wrong, compare its rows (`iconv -f UTF-16`)
-    with the generator before trusting the fixtures.
+- **A report's layout is judged in one place, `import/table.rs`, for every format.** The HTML and
+  XLSX readers only turn a file into rows of cells, and keep every cell, hidden ones included (a
+  spreadsheet has no hidden cells to drop). Newer terminal builds add a Cost column to Deals (after
+  Order; hidden by the HTML stylesheet, a plain column in an XLSX) and an empty `colspan="8"` cell to
+  Positions. `Layout::of` tells the deal layouts (no Fee, Fee, Fee and Cost) apart by the width of a
+  deal row after its type (9, 10, 11); past 10 cells the layout whose Balance column adds up wins, since
+  a spreadsheet pads rows to the sheet's width (a note typed beside a report is not a Cost column).
+  Positions are found by their content and do not mind the empty block.
+  - **Why:** the Cost column shifted every money column by one. In the HTML, profit was read from
+    Swap (0) and the deposit from Profit: Tổng quan showed 0 wins, a $200 start and −99.9%. In the
+    XLSX, the commission became the fee, the profit 0 and the balance the comment: $0.18 instead of
+    $19,388.82, with no error. It was first fixed twice, by dropping hidden cells in the HTML reader and
+    by the Cost layout in `table.rs`; the HTML filter was then removed so the knowledge lives once. The
+    fixtures, written by an older generator, had no such cell, so every test passed.
+  - **Check:** `mt5_en_hedge_hidden.html` and `mt5_en_hedge_cost.xlsx` (both `Build::HiddenCells`) are
+    in `ALL` of `crates/core/tests/import.rs`; `reads_a_report_with_the_cost_column` and
+    `a_note_beside_the_table_is_not_a_cost_column` in `table.rs`. A new column needs a fixture in every
+    format the terminal writes, not only the one a trader sent. When a user's report reads wrong,
+    compare its rows (`iconv -f UTF-16`) with the generator before trusting the fixtures.
 - **R from the stop needs a stop that risked something.** A report gives only a position's last stop,
   often moved to break-even or into profit. `stop_r` (`model.rs`) gives no R for a stop on the winning
   side or nearer the entry than `STOP_AT_ENTRY` of the price. Why: an averaged entry 1e-14 from a

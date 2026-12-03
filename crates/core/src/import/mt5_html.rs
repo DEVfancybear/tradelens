@@ -5,9 +5,10 @@
 //! wrapped in `<div>`/`<b>`, `&nbsp;` for blanks and sometimes no closing tags. A small
 //! tokenizer reads exactly that and nothing else: it does not build a DOM.
 //!
-//! Newer builds add cells the report's stylesheet hides (`class="hidden"`): a Cost column
-//! in Deals and a filler spanning 8 columns in Positions. They are dropped, so a row holds
-//! the cells a reader sees, as in the reports of older builds.
+//! Cells the report's stylesheet hides (`class="hidden"`; newer builds: a Cost column in
+//! Deals and a filler spanning 8 columns in Positions) are kept like any other cell, as a
+//! spreadsheet of the report keeps them. The layouts are told apart in one place for every
+//! format, `table.rs`.
 
 use std::borrow::Cow;
 
@@ -66,26 +67,10 @@ enum Markup<'a> {
     Text,
 }
 
-/// A cell being filled: its text so far, the columns it spans and whether it is shown.
+/// A cell being filled: its text so far and the columns it spans.
 struct Cell {
     text: String,
     span: usize,
-    shown: Visibility,
-}
-
-/// Whether the report shows a cell; a hidden one is left out of its row.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Visibility {
-    Shown,
-    Hidden,
-}
-
-impl Visibility {
-    fn of(attrs: &str) -> Self {
-        let hidden = attribute(attrs, "class")
-            .is_some_and(|classes| classes.split_whitespace().any(|class| class.eq_ignore_ascii_case("hidden")));
-        if hidden { Self::Hidden } else { Self::Shown }
-    }
 }
 
 #[derive(Default)]
@@ -112,8 +97,7 @@ impl Builder {
             ("td" | "th", false) => {
                 self.end_cell();
                 self.row.get_or_insert_with(Vec::new);
-                self.cell =
-                    Some(Cell { text: String::new(), span: colspan(tag.attrs), shown: Visibility::of(tag.attrs) });
+                self.cell = Some(Cell { text: String::new(), span: colspan(tag.attrs) });
             }
             ("td" | "th", true) => self.end_cell(),
             ("br" | "p" | "div" | "li", _) => {
@@ -126,12 +110,9 @@ impl Builder {
     }
 
     /// The cell's text goes in its first column; the columns it spans stay empty so the
-    /// following cells keep their position. A hidden cell takes no column.
+    /// following cells keep their position.
     fn end_cell(&mut self) {
         let (Some(cell), Some(row)) = (self.cell.take(), self.row.as_mut()) else { return };
-        if cell.shown == Visibility::Hidden {
-            return;
-        }
         row.push(cell.text.split_whitespace().collect::<Vec<_>>().join(" "));
         row.resize(row.len() + cell.span - 1, String::new());
     }
@@ -370,10 +351,10 @@ mod tests {
     }
 
     #[test]
-    fn hidden_cells_take_no_column() {
+    fn hidden_cells_keep_their_columns_as_in_a_spreadsheet() {
         let html = "<tr><td>a</td><td nowrap class=\"hidden\">cost</td><td>b</td>\
-                    <td class='odd HIDDEN' colspan=\"8\"></td><td class=hiddenish>c</td></tr>";
-        assert_eq!(rows(html), vec![row(&["a", "b", "c"])]);
+                    <td class='odd HIDDEN' colspan=\"3\"></td><td class=hiddenish>c</td></tr>";
+        assert_eq!(rows(html), vec![row(&["a", "cost", "b", "", "", "", "c"])]);
     }
 
     #[test]

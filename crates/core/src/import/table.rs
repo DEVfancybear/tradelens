@@ -133,8 +133,8 @@ fn deal_type_at(cells: &[String]) -> Option<usize> {
 }
 
 /// Which money columns the deal rows carry: older builds of the terminal have no Fee column,
-/// newer ones add a Cost column after Order. The HTML report hides Cost (and the HTML reader
-/// leaves hidden cells out), but a spreadsheet keeps it.
+/// newer ones add a Cost column after Order. The HTML report hides Cost with its stylesheet, but
+/// every reader keeps it as a cell, as a spreadsheet does: the layout is judged here only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Layout {
     WithCost,
