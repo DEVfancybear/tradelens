@@ -448,6 +448,7 @@ pub(crate) fn diverging_bars(
                                 .font_family(tokens::mono)
                                 .tabular_nums()
                                 .number_of_lines(1)
+                                .shrink_to_fit(FIGURE_MIN_SCALE)
                                 .text_color(fill),
                         )
                 }))

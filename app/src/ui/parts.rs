@@ -138,8 +138,10 @@ pub(crate) fn stat_tile_button(
         .child(tile_lines(label, value, note))
 }
 
-/// The smallest share of its size a stat tile's figure shrinks to in a narrow tile: about the size
-/// of the label at its smallest, still read at a glance.
+/// The smallest share of its size a one-line figure shrinks to in a narrow box (a stat tile, a
+/// calendar day, a table column): about the size of the label at its smallest, still read at a
+/// glance. A figure that does not fit and does not shrink is cut after its sign (`+$399,703.50`
+/// showed as `+`).
 pub(crate) const FIGURE_MIN_SCALE: f32 = 0.5;
 
 /// The label, the value and the note of a stat tile, one over the other.
