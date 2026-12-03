@@ -196,6 +196,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   - **Check:** `mt5_en_hedge_hidden.html` (generated with `Build::HiddenCells`) is in `ALL` of
     `crates/core/tests/import.rs`. When a user's report reads wrong, compare its rows (`iconv -f UTF-16`)
     with the generator before trusting the fixtures.
+- **R from the stop needs a stop that risked something.** A report gives only a position's last stop,
+  often moved to break-even or into profit. `stop_r` (`model.rs`) gives no R for a stop on the winning
+  side or nearer the entry than `STOP_AT_ENTRY` of the price. Why: an averaged entry 1e-14 from a
+  break-even stop gave +51 108 265 454 R on average; a BTC stop 0.35 from the entry gave 461 R. Check:
+  `the_r_of_a_trade_comes_from_a_stop_on_its_losing_side` (`crates/core/tests/trades.rs`).
 - **The legacy data folder** `%APPDATA%\default` is only copied (`core::legacy::adopt`), never modified or deleted.
 - **The user's private data** (Notion export, real database) is for local checks only. Never commit it, and never copy its content into fixtures or docs.
 
