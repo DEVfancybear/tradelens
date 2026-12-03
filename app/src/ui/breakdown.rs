@@ -192,8 +192,9 @@ pub(crate) fn breakdown_table<N: Into<SharedString>>(
                                     view()
                                         .w(px(widths.net))
                                         .flex_shrink_0()
-                                        .items_end()
-                                        .child(pnl_text(move || net.clone()).text_sm().number_of_lines(1)),
+                                        // Spans the column, aligned right: at the column's end it
+                                        // got only the width of its first piece, its sign.
+                                        .child(pnl_text(move || net.clone()).text_sm().text_right()),
                                 )
                                 .child(cell(row.profit_factor, widths.profit_factor))
                                 .child(cell(row.avg_r, widths.avg_r)),
