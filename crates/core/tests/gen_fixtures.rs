@@ -7,10 +7,11 @@
 //! cargo test -p tradelens-core --test gen_fixtures -- --ignored
 //! ```
 //!
-//! One report, six files: the English HTML the way the terminal saves it (UTF-16 LE with
+//! One report, seven files: the English HTML the way the terminal saves it (UTF-16 LE with
 //! a BOM), the same English HTML as newer builds write it (with hidden cells), the same
 //! report in Russian (UTF-16 LE) and in Vietnamese (UTF-8, with sloppy uppercase markup and
-//! no closing tags), and the XLSX with typed cells and with text cells only.
+//! no closing tags), the XLSX with typed cells and with text cells only, and the newer
+//! builds' report as an XLSX that keeps the hidden cells (the Cost column) as plain cells.
 
 mod common;
 
@@ -735,6 +736,7 @@ fn regenerate_fixtures() -> Result<(), Box<dyn Error>> {
     fs::write(dir.join("mt5_en_hedge_hidden.html"), utf16_le(&html(&newer, &ENGLISH, Markup::Terminal)))?;
     write_xlsx(&english, Cells::Typed, &dir.join("mt5_en_hedge.xlsx"))?;
     write_xlsx(&english, Cells::TextOnly, &dir.join("mt5_en_hedge_text.xlsx"))?;
+    write_xlsx(&newer, Cells::Typed, &dir.join("mt5_en_hedge_cost.xlsx"))?;
 
     let russian = document(&RUSSIAN, Build::Classic);
     fs::write(dir.join("mt5_ru_hedge.html"), utf16_le(&html(&russian, &RUSSIAN, Markup::Terminal)))?;

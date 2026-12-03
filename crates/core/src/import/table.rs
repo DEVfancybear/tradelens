@@ -28,6 +28,8 @@ pub(crate) type Rows = Vec<Vec<String>>;
 /// Cells after the type column in a deal row: direction, volume, price, order, commission,
 /// fee, swap, profit, balance, comment.
 const WIDTH_WITH_FEE: usize = 10;
+/// The same with the Cost column newer builds write after Order.
+const WIDTH_WITH_COST: usize = WIDTH_WITH_FEE + 1;
 
 /// The account row, parsed.
 struct Header {
@@ -130,15 +132,20 @@ fn deal_type_at(cells: &[String]) -> Option<usize> {
     (symbol.is_empty() && !kind.is_empty() && number(kind).is_none() && !is_datetime(kind)).then_some(type_at)
 }
 
-/// Whether the deal rows carry the Fee column (older builds of the terminal do not).
+/// Which money columns the deal rows carry: older builds of the terminal have no Fee column,
+/// newer ones add a Cost column after Order. The HTML report hides Cost (and the HTML reader
+/// leaves hidden cells out), but a spreadsheet keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Layout {
+    WithCost,
     WithFee,
     NoFee,
 }
 
 impl Layout {
-    /// Judged by the usual width of a deal row.
+    /// Judged by the usual width of a deal row. A spreadsheet pads every row to the width of the
+    /// sheet, so a row wider than the Fee layout may hold a Cost column or only cells past the
+    /// table (a note typed beside it): then the layout whose balances add up wins.
     fn of(rows: &[DealRow<'_>]) -> Self {
         let mut widths: BTreeMap<usize, usize> = BTreeMap::new();
         for row in rows {
@@ -146,8 +153,36 @@ impl Layout {
         }
         match widths.into_iter().max_by_key(|&(width, count)| (count, width)) {
             Some((width, _)) if width < WIDTH_WITH_FEE => Self::NoFee,
+            Some((width, _)) if width >= WIDTH_WITH_COST => {
+                if Self::WithFee.balances_that_add_up(rows) > Self::WithCost.balances_that_add_up(rows) {
+                    Self::WithFee
+                } else {
+                    Self::WithCost
+                }
+            }
             _ => Self::WithFee,
         }
+    }
+
+    /// How many deal rows, read with this layout, end on the balance before them plus their own
+    /// money.
+    fn balances_that_add_up(self, rows: &[DealRow<'_>]) -> usize {
+        let mut before: Option<f64> = None;
+        let mut count = 0;
+        for row in rows {
+            let columns = Columns::new(row, self);
+            let money = |at: usize| row.cells.get(at).and_then(|cell| number(cell)).unwrap_or(0.0);
+            let fee = columns.fee().map_or(0.0, money);
+            let moved = money(columns.commission()) + fee + money(columns.swap()) + money(columns.profit());
+            let after = row.cells.get(columns.balance()).and_then(|cell| number(cell));
+            if let (Some(before), Some(after)) = (before, after)
+                && (before + moved - after).abs() < 0.005
+            {
+                count += 1;
+            }
+            before = after.or(before);
+        }
+        count
     }
 }
 
@@ -179,11 +214,27 @@ impl Columns {
         self.type_at - 1
     }
 
-    fn swap(&self) -> usize {
+    fn order(&self) -> usize {
+        self.at(4)
+    }
+
+    fn commission(&self) -> usize {
         self.at(match self.layout {
-            Layout::WithFee => 7,
-            Layout::NoFee => 6,
+            Layout::WithCost => 6,
+            Layout::WithFee | Layout::NoFee => 5,
         })
+    }
+
+    /// `None` when the report has no Fee column.
+    fn fee(&self) -> Option<usize> {
+        match self.layout {
+            Layout::WithCost | Layout::WithFee => Some(self.commission() + 1),
+            Layout::NoFee => None,
+        }
+    }
+
+    fn swap(&self) -> usize {
+        self.fee().unwrap_or_else(|| self.commission()) + 1
     }
 
     fn profit(&self) -> usize {
@@ -223,13 +274,13 @@ fn deal(row: &DealRow<'_>, layout: Layout) -> Result<Deal, ImportError> {
     let entry = if kind.is_trade() { DealEntry::parse(cell(columns.at(1))) } else { DealEntry::None };
     let comment = cell(columns.comment()).to_owned();
     let reason = if kind.is_trade() && entry != DealEntry::In { exit_reason(&comment) } else { None };
-    let fee = match layout {
-        Layout::WithFee => amount(columns.at(6), "Fee")?,
-        Layout::NoFee => 0.0,
+    let fee = match columns.fee() {
+        Some(at) => amount(at, "Fee")?,
+        None => 0.0,
     };
     Ok(Deal {
         ticket,
-        order: integer(cell(columns.at(4))).unwrap_or_default(),
+        order: integer(cell(columns.order())).unwrap_or_default(),
         position_id: 0,
         time_msc,
         symbol: cell(columns.symbol()).to_owned(),
@@ -237,7 +288,7 @@ fn deal(row: &DealRow<'_>, layout: Layout) -> Result<Deal, ImportError> {
         entry,
         volume: amount(columns.at(2), "Volume")?,
         price: amount(columns.at(3), "Price")?,
-        commission: amount(columns.at(5), "Commission")?,
+        commission: amount(columns.commission(), "Commission")?,
         swap: amount(columns.swap(), "Swap")?,
         fee,
         profit: amount(columns.profit(), "Profit")?,
@@ -459,6 +510,99 @@ mod tests {
         assert_eq!((buy.order, buy.position_id), (61, 61));
         assert_eq!(batch.account.balance, Some(5000.0));
         assert_eq!(batch.deals[0].profit, 5000.0);
+    }
+
+    /// A spreadsheet keeps the Cost column the HTML report hides. Read as a report with a Fee
+    /// column, the commission went into the fee, the profit was 0 and the balance became the
+    /// comment: the trader's balance read $0.18 instead of $19,388.82.
+    #[test]
+    fn reads_a_report_with_the_cost_column() {
+        let mut rows = header_rows();
+        rows.push(row(&[
+            "2026.11.18 09:00:00",
+            "1",
+            "",
+            "balance",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "0.00",
+            "0.00",
+            "0.00",
+            "20 000.00",
+            "20 000.00",
+            "INITIAL_DEPOSIT",
+        ]));
+        rows.push(row(&[
+            "2026.11.18 09:05:00",
+            "2",
+            "CADJPY",
+            "buy",
+            "out",
+            "0.60",
+            "107.761",
+            "61",
+            "",
+            "-2.40",
+            "-0.30",
+            "-1.10",
+            "-97.35",
+            "19 898.85",
+            "[sl 107.760]",
+        ]));
+        let batch = batch_from_rows(&rows).expect("a readable report");
+        let [deposit, close] = batch.deals.as_slice() else { panic!("two deals: {:?}", batch.deals) };
+        assert_eq!((deposit.profit, deposit.comment.as_str()), (20_000.0, "INITIAL_DEPOSIT"));
+        assert_eq!((close.commission, close.fee, close.swap, close.profit), (-2.4, -0.3, -1.1, -97.35));
+        assert_eq!((close.order, close.comment.as_str(), close.reason.as_deref()), (61, "[sl 107.760]", Some("sl")));
+        assert_eq!(batch.account.balance, Some(19_898.85));
+    }
+
+    /// A spreadsheet pads every row to the sheet's width: a note typed beside a report without
+    /// Cost makes its rows as wide as a report with Cost, and only the balances tell them apart.
+    #[test]
+    fn a_note_beside_the_table_is_not_a_cost_column() {
+        let mut rows = header_rows();
+        rows.push(row(&[
+            "2026.11.18 09:00:00",
+            "1",
+            "",
+            "balance",
+            "",
+            "",
+            "",
+            "",
+            "0.00",
+            "0.00",
+            "0.00",
+            "20 000.00",
+            "20 000.00",
+            "INITIAL_DEPOSIT",
+            "checked",
+        ]));
+        rows.push(row(&[
+            "2026.11.18 09:05:00",
+            "2",
+            "CADJPY",
+            "buy",
+            "out",
+            "0.60",
+            "107.761",
+            "61",
+            "-2.40",
+            "-0.30",
+            "-1.10",
+            "-97.35",
+            "19 898.85",
+            "[sl 107.760]",
+            "",
+        ]));
+        let batch = batch_from_rows(&rows).expect("a readable report");
+        let close = &batch.deals[1];
+        assert_eq!((close.commission, close.fee, close.swap, close.profit), (-2.4, -0.3, -1.1, -97.35));
+        assert_eq!(batch.account.balance, Some(19_898.85));
     }
 
     #[test]
