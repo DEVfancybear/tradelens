@@ -92,3 +92,12 @@ enum_glob_use = "allow"                  # use Enum::* inside a function that ma
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Debug info is most of the size of `target` (35 GB for a full debug + test build).
+# Our crates keep line tables so panics and backtraces still name file and line;
+# dependencies get none, since we never step into them.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
