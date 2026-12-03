@@ -194,7 +194,9 @@ pub(crate) fn empty_state(
         .justify_center()
         .gap_1()
         .py_10()
-        .child(text(title).text_sm().font_weight(FontWeight::MEDIUM))
+        // Its own ink, as the hint has: left to inherit, the title of the trades table's empty
+        // slot (shown again after a filter) came out black on the dark theme.
+        .child(text(title).text_sm().font_weight(FontWeight::MEDIUM).text_color(move || theme().foreground))
         .child(text(hint).text_sm().text_color(move || theme().muted_foreground))
 }
 

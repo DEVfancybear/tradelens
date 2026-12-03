@@ -111,6 +111,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** "Bấm nhanh Tuần/Tháng thì view bị nhảy". The header is right-aligned: the shorter month title moved the Tuần/Tháng switch about 20 px, so the next quick press landed beside it. Headless tests do not see it; only the real app did.
 - **Check:** on the real app, press Tuần, Tháng, Tuần quickly at the same point: each press switches.
 
+### 1.17 Text in a data table's `.empty()` slot sets its own colour
+- **Rule:** an element handed to a table's `.empty(...)` (and any text in `ui::parts::empty_state`) gives every text an explicit `text_color` from the theme. Don't rely on the colour the page sets above it.
+- **Why:** on Lệnh, a filter that matched nothing showed "Không có lệnh nào khớp bộ lọc" in black on the dark theme, barely visible (user's screenshot, 0.3.4). The hint under it had `muted_foreground` and read fine; the title had no colour and inherited one. The table puts its empty slot in an overlay and places it again each time the rows run out; on Tổng quan, where the slot shows from the start, the inherited ink was right, so the bad case seems to be the slot placed again after rows were shown.
+- **Check:** `a_filter_that_matches_nothing_says_so_in_the_ink_of_the_dark_theme` (`app/tests/trades.rs`) reads the title's colour with `span_style` against the dark `foreground` token. It passes without the fix too (headless resolves the inherited ink), so check on the real app: dark theme, Lệnh, type a search that matches nothing.
+
 ## 2. Typing lost when data is read again
 
 - **Rule:**

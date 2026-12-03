@@ -169,6 +169,30 @@ fn filtering_narrows_the_list_and_clearing_brings_it_back() {
 }
 
 #[test]
+fn a_filter_that_matches_nothing_says_so_in_the_ink_of_the_dark_theme() {
+    const TITLE: &str = "Không có lệnh nào khớp bộ lọc";
+    let fixture = Fixture::new();
+    seed(&mut fixture.db());
+    fixture.db().set_setting("appearance", "dark").expect("the appearance is stored");
+    let mut app = fixture.start();
+    open_trades(&mut app);
+    app.wait_for(&trade_button("GBPJPY")).expect("the rows load");
+
+    app.type_text("label:Tìm lệnh", "nothing-like-this").expect("the search box takes text");
+    app.wait_for(TITLE).expect("the table says nothing matches");
+
+    // On the dark theme the title came out near black on the real app. Headless resolves the
+    // inherited ink right even without the fix, so this guards the colour, not the regression.
+    let tokens = nsh_base::tokens_of(Some(include_str!("../theme.json"))).expect("theme.json");
+    let ink = nsh_core::Color::from(tokens.color("foreground").expect("the token").dark);
+    let selector = format!("text:{TITLE}");
+    let inked = |screen: &nsh_testing::Screen| screen.span_style(&selector).is_ok_and(|style| style.color == ink);
+    let waited = app.wait_until("the title in the dark theme's ink", WAIT, inked);
+    let color = app.screen().span_style(&selector).map(|style| style.color);
+    assert!(waited.is_ok(), "the empty table's title is in {ink:?}, the dark foreground, not {color:?}");
+}
+
+#[test]
 fn a_trades_journal_is_written_and_saved() {
     let fixture = Fixture::new();
     seed(&mut fixture.db());
