@@ -138,8 +138,10 @@ pub(crate) fn stat_tile_button(
         .child(tile_lines(label, value, note))
 }
 
-/// The smallest share of its size a stat tile's figure shrinks to in a narrow tile: about the size
-/// of the label at its smallest, still read at a glance.
+/// The smallest share of its size a one-line figure shrinks to in a narrow box (a stat tile, a
+/// calendar day, a table column): about the size of the label at its smallest, still read at a
+/// glance. A figure that does not fit and does not shrink is cut after its sign (`+$399,703.50`
+/// showed as `+`).
 pub(crate) const FIGURE_MIN_SCALE: f32 = 0.5;
 
 /// The label, the value and the note of a stat tile, one over the other.
@@ -192,7 +194,9 @@ pub(crate) fn empty_state(
         .justify_center()
         .gap_1()
         .py_10()
-        .child(text(title).text_sm().font_weight(FontWeight::MEDIUM))
+        // Its own ink, as the hint has: left to inherit, the title of the trades table's empty
+        // slot (shown again after a filter) came out black on the dark theme.
+        .child(text(title).text_sm().font_weight(FontWeight::MEDIUM).text_color(move || theme().foreground))
         .child(text(hint).text_sm().text_color(move || theme().muted_foreground))
 }
 

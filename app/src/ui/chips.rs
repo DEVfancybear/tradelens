@@ -3,7 +3,10 @@
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
-use super::theme::{self as tokens, loss, loss_soft, profit, profit_soft};
+use super::{
+    parts::FIGURE_MIN_SCALE,
+    theme::{self as tokens, loss, loss_soft, profit, profit_soft},
+};
 use crate::format;
 
 /// What a chip or a figure says about its subject.
@@ -86,12 +89,13 @@ pub(crate) fn pnl_text(value: impl Fn() -> String + Clone + 'static) -> Text {
         .font_family(tokens::mono)
         .tabular_nums()
         .number_of_lines(1)
+        .shrink_to_fit(FIGURE_MIN_SCALE)
         .text_color(move || Tone::of_amount(&value()).figure())
 }
 
 /// A figure in the monospaced font, in the default ink.
 pub(crate) fn figure_text(value: impl Fn() -> String + 'static) -> Text {
-    text(value).font_family(tokens::mono).tabular_nums().number_of_lines(1)
+    text(value).font_family(tokens::mono).tabular_nums().number_of_lines(1).shrink_to_fit(FIGURE_MIN_SCALE)
 }
 
 #[cfg(test)]

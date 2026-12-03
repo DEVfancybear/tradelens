@@ -5,7 +5,11 @@ use std::rc::Rc;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
-use super::{chips::pnl_text, parts::empty_state, theme as tokens};
+use super::{
+    chips::pnl_text,
+    parts::{FIGURE_MIN_SCALE, empty_state},
+    theme as tokens,
+};
 
 /// One line of a [`breakdown_table`], every figure already formatted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +130,7 @@ fn cell(text_of: String, width: f32) -> Text {
         .font_family(tokens::mono)
         .tabular_nums()
         .number_of_lines(1)
+        .shrink_to_fit(FIGURE_MIN_SCALE)
 }
 
 fn heading(title: impl IntoReactive<SharedString>, width: f32) -> Text {

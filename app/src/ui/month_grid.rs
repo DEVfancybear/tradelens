@@ -10,6 +10,7 @@ use tradelens_core::metrics::{CalendarDay, CalendarWeek, DayStat, Unit};
 use super::{
     chips::Tone,
     motion,
+    parts::FIGURE_MIN_SCALE,
     theme::{self as tokens, loss, loss_soft, profit, profit_soft},
 };
 use crate::format::{self, Sign};
@@ -154,6 +155,7 @@ fn week_total(week: &CalendarWeek, figure: Signal<Figure>, currency: &str) -> im
                 .font_family(tokens::mono)
                 .tabular_nums()
                 .number_of_lines(1)
+                .shrink_to_fit(FIGURE_MIN_SCALE)
                 .text_color(move || ink(tone())),
         )
         .child(text(format::trade_count(week.trades)).text_xs().text_color(move || theme().muted_foreground))
@@ -193,6 +195,7 @@ fn day_cell(
                     .font_family(tokens::mono)
                     .tabular_nums()
                     .number_of_lines(1)
+                    .shrink_to_fit(FIGURE_MIN_SCALE)
                     .text_color(move || ink(shown_ink().1)),
             )
             .child(
@@ -349,6 +352,7 @@ pub(crate) fn mini_month(
                                 .font_family(tokens::mono)
                                 .tabular_nums()
                                 .number_of_lines(1)
+                                .shrink_to_fit(FIGURE_MIN_SCALE)
                                 .text_color(move || {
                                     if day.date == today && tone == Tone::Neutral {
                                         theme().primary
