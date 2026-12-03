@@ -187,6 +187,20 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   - Column roles are inferred from content: no column-mapping screen, no hardcoded column names.
   - It reads the `.zip` directly (`*_all.csv`; file names with broken encoding are ignored).
   - The user rejected both of the alternatives.
+- **An MT5 HTML report is read as the browser shows it:** cells with `class="hidden"` are dropped
+  (`mt5_html.rs`). Newer terminal builds add a hidden Cost column to Deals (after Order) and a hidden
+  `colspan="8"` cell to Positions.
+  - **Why:** the Cost column shifted every money column by one: profit was read from Swap (0), the
+    deposit from Profit, so Tổng quan showed 0 wins, a $200 start and −99.9%. The fixtures, written by
+    an older generator, had no such cell, so every test passed.
+  - **Check:** `mt5_en_hedge_hidden.html` (generated with `Build::HiddenCells`) is in `ALL` of
+    `crates/core/tests/import.rs`. When a user's report reads wrong, compare its rows (`iconv -f UTF-16`)
+    with the generator before trusting the fixtures.
+- **R from the stop needs a stop that risked something.** A report gives only a position's last stop,
+  often moved to break-even or into profit. `stop_r` (`model.rs`) gives no R for a stop on the winning
+  side or nearer the entry than `STOP_AT_ENTRY` of the price. Why: an averaged entry 1e-14 from a
+  break-even stop gave +51 108 265 454 R on average; a BTC stop 0.35 from the entry gave 461 R. Check:
+  `the_r_of_a_trade_comes_from_a_stop_on_its_losing_side` (`crates/core/tests/trades.rs`).
 - **The legacy data folder** `%APPDATA%\default` is only copied (`core::legacy::adopt`), never modified or deleted.
 - **The user's private data** (Notion export, real database) is for local checks only. Never commit it, and never copy its content into fixtures or docs.
 

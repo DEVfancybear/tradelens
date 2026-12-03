@@ -77,3 +77,31 @@ fn a_netting_reversal_makes_two_trades() {
     assert!((trades[1].volume - 0.2).abs() < 1e-9);
     assert!(trades[1].is_closed());
 }
+
+/// A long EURUSD position from 1.1000 closed at 1.1040, its stop set to `sl` afterwards.
+fn long_closed_with_stop(open: f64, sl: f64) -> tradelens_core::model::Trade {
+    use DealEntry::*;
+    use DealKind::*;
+    let deals = vec![
+        deal(1, 100, "2026.11.18 09:00:00", Buy, In, 0.1, 1.1000, 0.0),
+        deal(2, 100, "2026.11.18 10:00:00", Sell, Out, 0.1, 1.1040, 40.0),
+    ];
+    let mut trade = build_trades(1, &deals).into_iter().next().expect("one trade");
+    trade.open_price = open;
+    trade.sl = sl;
+    trade
+}
+
+#[test]
+fn the_r_of_a_trade_comes_from_a_stop_on_its_losing_side() {
+    for (sl, want) in [(1.0980, 2.0), (1.0999, 40.0)] {
+        let r = long_closed_with_stop(1.1000, sl).r_multiple(None).expect("a stop below the entry");
+        assert!((r - want).abs() < 1e-6, "stop {sl}: {r}");
+    }
+    // A report keeps only the last stop: one moved to break-even (give or take a point, or off an
+    // averaged entry by rounding noise) or into profit says nothing about the risk taken.
+    let noise = 1.1000 * 1e-15;
+    for (open, sl) in [(1.1000, 1.1000), (1.1000 + noise, 1.1000), (1.1000, 1.09999), (1.1000, 1.1020)] {
+        assert_eq!(long_closed_with_stop(open, sl).r_multiple(None), None, "entry {open}, stop {sl}");
+    }
+}

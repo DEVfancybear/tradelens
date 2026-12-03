@@ -19,6 +19,9 @@ use tradelens_core::trades::{build_trades, cash_flows};
 
 /// The English report as the terminal saves it: UTF-16 LE with a BOM.
 const ENGLISH_HTML: &str = "mt5_en_hedge.html";
+/// The same report as newer builds write it: a hidden Cost column in Deals and a hidden
+/// cell in each row of Positions.
+const HIDDEN_CELLS_HTML: &str = "mt5_en_hedge_hidden.html";
 /// The same report with typed cells: numbers, and real Excel date-times.
 const ENGLISH_XLSX: &str = "mt5_en_hedge.xlsx";
 /// The same report with every cell written as text.
@@ -28,7 +31,8 @@ const RUSSIAN_HTML: &str = "mt5_ru_hedge.html";
 /// The same report with Vietnamese titles, UTF-8 and sloppy uppercase markup.
 const VIETNAMESE_HTML: &str = "mt5_vi_hedge.html";
 
-const ALL: [&str; 5] = [ENGLISH_HTML, ENGLISH_XLSX, ENGLISH_XLSX_TEXT, RUSSIAN_HTML, VIETNAMESE_HTML];
+const ALL: [&str; 6] =
+    [ENGLISH_HTML, HIDDEN_CELLS_HTML, ENGLISH_XLSX, ENGLISH_XLSX_TEXT, RUSSIAN_HTML, VIETNAMESE_HTML];
 
 /// The GBPUSD position that pays a fee, held over two nights.
 const GBPUSD_POSITION: i64 = 91_000_006;
@@ -149,7 +153,7 @@ fn stops_and_targets_come_from_the_positions_table() {
 #[test]
 fn html_and_xlsx_of_the_same_report_make_equal_batches() {
     let html = load(ENGLISH_HTML);
-    for name in [ENGLISH_XLSX, ENGLISH_XLSX_TEXT, RUSSIAN_HTML, VIETNAMESE_HTML] {
+    for name in [HIDDEN_CELLS_HTML, ENGLISH_XLSX, ENGLISH_XLSX_TEXT, RUSSIAN_HTML, VIETNAMESE_HTML] {
         assert!(load(name) == html, "{name} reads differently from {ENGLISH_HTML}");
     }
 }

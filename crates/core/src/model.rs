@@ -527,7 +527,7 @@ impl Trade {
     }
 
     /// The trade's result in R: money over the money at risk when known, else the
-    /// price move over the stop distance.
+    /// price move over the stop distance (see [`stop_r`]).
     pub fn r_multiple(&self, planned_risk: Option<f64>) -> Option<f64> {
         if let Some(r) = self.result_r {
             return Some(r);
@@ -536,20 +536,29 @@ impl Trade {
         if let Some(risk) = risk {
             return Some(self.net() / risk);
         }
-        let close = self.close_price?;
-        if self.sl <= 0.0 {
-            return None;
-        }
-        let stop = (self.open_price - self.sl).abs();
-        if stop < f64::EPSILON {
-            return None;
-        }
-        let moved = match self.side {
-            Side::Long => close - self.open_price,
-            Side::Short => self.open_price - close,
-        };
-        Some(moved / stop)
+        stop_r(self.side, self.open_price, self.close_price?, self.sl)
     }
+}
+
+/// A stop nearer the entry than this share of its price (a fifth of a pip on EURUSD, $1.60 on
+/// BTCUSD at 80 000) is at the entry: a stop moved to break-even, give or take a point, risks
+/// nothing to measure by. Dividing by that distance gave results of hundreds of R, and by the
+/// rounding noise of an entry averaged over several deals, billions.
+const STOP_AT_ENTRY: f64 = 2e-5;
+
+/// The move from `open` to `close` over the distance to the stop `sl` (0 for none), in R.
+///
+/// `None` without a stop, or when the stop is at the entry or on its winning side: a stop moved
+/// to break-even or into profit (a report keeps only the last one) risks nothing to measure by.
+fn stop_r(side: Side, open: f64, close: f64, sl: f64) -> Option<f64> {
+    if sl <= 0.0 {
+        return None;
+    }
+    let (stop, moved) = match side {
+        Side::Long => (open - sl, close - open),
+        Side::Short => (sl - open, open - close),
+    };
+    (stop > open.abs() * STOP_AT_ENTRY).then(|| moved / stop)
 }
 
 /// What the trader writes about one trade.
@@ -669,18 +678,10 @@ pub struct ManualTrade {
 
 impl ManualTrade {
     /// The result in R the prices and the stop say (the move over the distance to the stop), as a
-    /// trade without a risk amount is measured; `None` without both prices or a stop.
+    /// trade without a risk amount is measured; `None` without both prices or a stop, or with a stop
+    /// at the entry or on its winning side (see [`stop_r`]).
     pub fn computed_r(&self) -> Option<f64> {
-        let (open, close) = (self.open_price?, self.close_price?);
-        let stop = (open - self.sl).abs();
-        if self.sl <= 0.0 || stop < f64::EPSILON {
-            return None;
-        }
-        let moved = match self.side {
-            Side::Long => close - open,
-            Side::Short => open - close,
-        };
-        Some(moved / stop)
+        stop_r(self.side, self.open_price?, self.close_price?, self.sl)
     }
 
     /// What the trade does not tell, as the deals record it.
