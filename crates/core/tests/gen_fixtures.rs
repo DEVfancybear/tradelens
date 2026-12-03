@@ -7,10 +7,10 @@
 //! cargo test -p tradelens-core --test gen_fixtures -- --ignored
 //! ```
 //!
-//! One report, five files: the English HTML the way the terminal saves it (UTF-16 LE with
-//! a BOM), the same report in Russian (UTF-16 LE) and in Vietnamese (UTF-8, with sloppy
-//! uppercase markup and no closing tags), and the XLSX with typed cells and with text
-//! cells only.
+//! One report, six files: the English HTML the way the terminal saves it (UTF-16 LE with
+//! a BOM), the same English HTML as newer builds write it (with hidden cells), the same
+//! report in Russian (UTF-16 LE) and in Vietnamese (UTF-8, with sloppy uppercase markup and
+//! no closing tags), and the XLSX with typed cells and with text cells only.
 
 mod common;
 
@@ -254,11 +254,19 @@ enum Value {
 struct Cell {
     value: Value,
     span: usize,
+    /// Written with `class="hidden"`: the report's stylesheet hides it.
+    hidden: bool,
 }
 
 impl Cell {
     fn of(value: Value) -> Self {
-        Self { value, span: 1 }
+        Self { value, span: 1, hidden: false }
+    }
+
+    /// A cell the browser does not show.
+    fn hidden(mut self) -> Self {
+        self.hidden = true;
+        self
     }
 
     fn text(text: impl Into<String>) -> Self {
@@ -365,6 +373,16 @@ impl Row {
     }
 }
 
+/// Which build of the terminal wrote the report.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Build {
+    /// The columns the reports always had.
+    Classic,
+    /// Newer builds: a Cost column in Deals after Order and an
+    /// empty cell spanning 8 columns after the type of a position, both hidden.
+    HiddenCells,
+}
+
 fn decimals(symbol: &str) -> usize {
     if symbol == "XAUUSD" { 2 } else { 5 }
 }
@@ -374,16 +392,16 @@ fn level(symbol: &str, value: f64) -> Cell {
     Cell::fixed(value, decimals(symbol))
 }
 
-fn positions_table(words: &Words, rows: &mut Vec<Row>) {
+fn positions_table(words: &Words, build: Build, rows: &mut Vec<Row>) {
     rows.push(Row::title(words.positions));
     rows.push(Row::head(&words.position_head));
     for c in &CLOSED {
         let places = decimals(c.symbol);
-        rows.push(Row::data(vec![
-            Cell::time(c.opened_at),
-            Cell::int(c.position),
-            Cell::text(c.symbol),
-            Cell::text(c.kind),
+        let mut cells = vec![Cell::time(c.opened_at), Cell::int(c.position), Cell::text(c.symbol), Cell::text(c.kind)];
+        if build == Build::HiddenCells {
+            cells.push(Cell::empty().spanning(8).hidden());
+        }
+        cells.extend([
             Cell::fixed(c.volume, 2),
             Cell::fixed(c.open_price, places),
             level(c.symbol, c.sl),
@@ -393,7 +411,8 @@ fn positions_table(words: &Words, rows: &mut Vec<Row>) {
             Cell::money(c.commission),
             Cell::money(c.swap),
             Cell::money(c.profit),
-        ]));
+        ]);
+        rows.push(Row::data(cells));
     }
     rows.push(Row::spacer());
 }
@@ -427,44 +446,59 @@ fn orders_table(words: &Words, rows: &mut Vec<Row>) {
     rows.push(Row::spacer());
 }
 
-fn deal_cells(e: &Event, balance: f64) -> Vec<Cell> {
+fn deal_cells(e: &Event, balance: f64, build: Build) -> Vec<Cell> {
     let mut cells = vec![Cell::time(e.at), Cell::int(e.ticket), Cell::text(e.symbol), Cell::text(e.kind)];
     if e.entry.is_empty() {
         // Cash: no direction, volume, price, order, commission, fee or swap.
-        cells.push(Cell::empty().spanning(7));
+        match build {
+            Build::Classic => cells.push(Cell::empty().spanning(7)),
+            Build::HiddenCells => {
+                cells.extend([Cell::empty().spanning(4), Cell::empty().hidden(), Cell::empty().spanning(3)]);
+            }
+        }
     } else {
         cells.extend([
             Cell::text(e.entry),
             Cell::fixed(e.volume, 2),
             Cell::fixed(e.price, decimals(e.symbol)),
             Cell::int(e.order),
-            Cell::money(e.commission),
-            Cell::money(e.fee),
-            Cell::money(e.swap),
         ]);
+        if build == Build::HiddenCells {
+            cells.push(Cell::empty().hidden());
+        }
+        cells.extend([Cell::money(e.commission), Cell::money(e.fee), Cell::money(e.swap)]);
     }
     cells.extend([Cell::money(e.profit), Cell::money(balance), Cell::text(e.comment)]);
     cells
 }
 
-fn deals_table(words: &Words, rows: &mut Vec<Row>) {
+fn deals_table(words: &Words, build: Build, rows: &mut Vec<Row>) {
     rows.push(Row::title(words.deals));
-    rows.push(Row::head(&words.deal_head));
+    let mut head = Row::head(&words.deal_head);
+    if build == Build::HiddenCells {
+        // After Order; the title is not translated in the user's English report either.
+        head.cells.insert(8, Cell::text("Cost").hidden());
+    }
+    rows.push(head);
     let mut balance = 0.0;
     for e in &EVENTS {
         balance += e.profit + e.commission + e.fee + e.swap;
-        rows.push(Row::data(deal_cells(e, balance)));
+        rows.push(Row::data(deal_cells(e, balance, build)));
     }
     let sum = |field: fn(&Event) -> f64| EVENTS.iter().map(field).sum::<f64>();
-    rows.push(Row::data(vec![
-        Cell::empty().spanning(8),
+    let mut totals = vec![Cell::empty().spanning(8)];
+    if build == Build::HiddenCells {
+        totals.push(Cell::empty().hidden());
+    }
+    totals.extend([
         Cell::money(sum(|e| e.commission)),
         Cell::money(sum(|e| e.fee)),
         Cell::money(sum(|e| e.swap)),
         Cell::money(sum(|e| e.profit)),
         Cell::money(balance),
         Cell::empty(),
-    ]));
+    ]);
+    rows.push(Row::data(totals));
     rows.push(Row::spacer());
 }
 
@@ -503,7 +537,7 @@ fn results_table(words: &Words, rows: &mut Vec<Row>) {
     }
 }
 
-fn document(words: &Words) -> Vec<Row> {
+fn document(words: &Words, build: Build) -> Vec<Row> {
     let mut rows = vec![
         Row::title(words.title),
         Row::label(words.name, NAME),
@@ -512,9 +546,9 @@ fn document(words: &Words) -> Vec<Row> {
         Row::label(words.date, REPORT_DATE),
         Row::spacer(),
     ];
-    positions_table(words, &mut rows);
+    positions_table(words, build, &mut rows);
     orders_table(words, &mut rows);
-    deals_table(words, &mut rows);
+    deals_table(words, build, &mut rows);
     results_table(words, &mut rows);
     rows
 }
@@ -574,11 +608,17 @@ fn html(rows: &[Row], words: &Words, markup: Markup) -> String {
     out
 }
 
+/// The `colspan` and `class` of a cell.
 fn span_attr(cell: &Cell, markup: Markup) -> String {
-    match (cell.span, markup) {
+    let span = match (cell.span, markup) {
         (1, _) => String::new(),
         (n, Markup::Terminal) => format!(" colspan={n}"),
         (n, Markup::Sloppy) => format!(" COLSPAN={n}"),
+    };
+    match (cell.hidden, markup) {
+        (false, _) => span,
+        (true, Markup::Terminal) => format!(" class=\"hidden\"{span}"),
+        (true, Markup::Sloppy) => format!(" CLASS=hidden{span}"),
     }
 }
 
@@ -597,7 +637,7 @@ fn terminal_row(out: &mut String, row: &Row, background: &str) {
                 write!(out, "<th{span} nowrap align=left><div style=\"font: 10pt Tahoma\"><b>{text}</b></div></th>")
             }
             Kind::Head => write!(out, "<td{span}><b>{text}</b></td>"),
-            Kind::Data | Kind::Spacer if text.is_empty() && cell.span == 1 => write!(out, "<td>&nbsp;</td>"),
+            Kind::Data | Kind::Spacer if text.is_empty() && cell.span == 1 => write!(out, "<td{span}>&nbsp;</td>"),
             Kind::Data | Kind::Spacer if text.is_empty() => write!(out, "<td{span}></td>"),
             Kind::Data | Kind::Spacer => write!(out, "<td{span} nowrap>{text}</td>"),
         };
@@ -689,15 +729,17 @@ fn regenerate_fixtures() -> Result<(), Box<dyn Error>> {
     let dir = fixtures_dir();
     fs::create_dir_all(&dir)?;
 
-    let english = document(&ENGLISH);
+    let english = document(&ENGLISH, Build::Classic);
     fs::write(dir.join("mt5_en_hedge.html"), utf16_le(&html(&english, &ENGLISH, Markup::Terminal)))?;
+    let newer = document(&ENGLISH, Build::HiddenCells);
+    fs::write(dir.join("mt5_en_hedge_hidden.html"), utf16_le(&html(&newer, &ENGLISH, Markup::Terminal)))?;
     write_xlsx(&english, Cells::Typed, &dir.join("mt5_en_hedge.xlsx"))?;
     write_xlsx(&english, Cells::TextOnly, &dir.join("mt5_en_hedge_text.xlsx"))?;
 
-    let russian = document(&RUSSIAN);
+    let russian = document(&RUSSIAN, Build::Classic);
     fs::write(dir.join("mt5_ru_hedge.html"), utf16_le(&html(&russian, &RUSSIAN, Markup::Terminal)))?;
 
-    let vietnamese = document(&VIETNAMESE);
+    let vietnamese = document(&VIETNAMESE, Build::Classic);
     fs::write(dir.join("mt5_vi_hedge.html"), html(&vietnamese, &VIETNAMESE, Markup::Sloppy))?;
 
     fs::write(dir.join("notion_r_journal.zip"), notion_r_journal_zip()?)?;
