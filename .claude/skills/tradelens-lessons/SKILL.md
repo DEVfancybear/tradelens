@@ -58,6 +58,7 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   - Hand-made press targets lacked `cursor_pointer`; the user reported no hand cursor on hover.
   - One agent removed `Variant::Destructive` while another was using it.
 - **Check:** before removing or changing a `pub(crate)` item in `ui/`, `rg` its uses on the integration branch.
+- **Also, in a `data_table`:** `cursor_pointer()` on a custom cell does nothing. The cells lie under the table's hit layer, and NSH picks the cursor from the view under the pointer and its ancestors. Set the hand through `DataTableClasses`: `root` gets `cursor-pointer` while there are rows, `header` gets `cursor-default`, and `sort_indicator` gets `cursor-pointer` (`ui::table::classes`). Why: the user saw no hand over the rows, the Symbol button, the boxes or the sort chevrons of Lệnh. NSH 0.8.1 has no support of its own: longbridge/nsh#4971. Check: on the real app, hover a row, a Symbol, a box and a chevron (hand), then a title and an empty filter result (arrow).
 
 ### 1.7 A copied image goes through `files::copy_png` on Windows
 - **Rule:** to put a picture on the clipboard, call `ui::files::copy_png` (in `blocking`) on Windows; `set_clipboard_image` is for the other platforms only.
