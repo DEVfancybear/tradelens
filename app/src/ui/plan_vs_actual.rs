@@ -46,19 +46,30 @@ fn planned_price(value: Option<f64>, digits: usize) -> String {
     value.filter(|v| *v > 0.0).map_or_else(|| NONE.to_owned(), |v| format::price_to(v, digits.max(format::decimals(v))))
 }
 
-/// A price gap with its sign: `+0.20`, `−0.10`.
-fn price_gap(gap: f64, digits: usize) -> String {
-    signed(gap, &format::price_to(gap.abs(), digits))
+/// The decimals money is shown with.
+const MONEY_DIGITS: usize = 2;
+
+/// Whether `gap` reads as nothing at `digits` decimals. An entry averaged over several deals
+/// carries rounding noise (`3632.2890000000004`), and its average can be finer than the
+/// symbol's prices: neither is a gap the trader can see.
+fn negligible(gap: f64, digits: usize) -> bool {
+    let digits = i32::try_from(digits).unwrap_or(i32::MAX);
+    gap.abs() < 0.5 * 10_f64.powi(-digits)
 }
 
-/// `gap` as `text` with its sign.
-fn signed(gap: f64, text: &str) -> String {
-    if gap > f64::EPSILON {
-        format!("+{text}")
-    } else if gap < -f64::EPSILON {
-        format!("\u{2212}{text}")
-    } else {
+/// A price gap with its sign: `+0.20`, `−0.10`.
+fn price_gap(gap: f64, digits: usize) -> String {
+    signed(gap, digits, &format::price_to(gap.abs(), digits))
+}
+
+/// `gap` as `text` with its sign; `0` when it reads as nothing at `digits` decimals.
+fn signed(gap: f64, digits: usize, text: &str) -> String {
+    if negligible(gap, digits) {
         "0".to_owned()
+    } else if gap > 0.0 {
+        format!("+{text}")
+    } else {
+        format!("\u{2212}{text}")
     }
 }
 
@@ -76,7 +87,7 @@ pub(crate) fn plan_rows(plan: &EntryPlan, trade: &Trade, currency: &str, digits:
     let known = |shown: String| if trade.prices_known() { shown } else { NONE.to_owned() };
 
     let (entry_gap, entry_tone) = match review.entry_slippage {
-        Some(slip) if slip.abs() > f64::EPSILON => {
+        Some(slip) if !negligible(slip, digits) => {
             (t!("ui.plan.slippage", gap = price_gap(slip, digits)), if slip > 0.0 { Tone::Loss } else { Tone::Profit })
         }
         Some(_) => (t!("ui.plan.on_price"), Tone::Neutral),
@@ -89,7 +100,7 @@ pub(crate) fn plan_rows(plan: &EntryPlan, trade: &Trade, currency: &str, digits:
         _ => (NONE.to_owned(), Tone::Neutral),
     };
     let target_gap = match (plan.take_profit.filter(|v| *v > 0.0), trade.tp > 0.0) {
-        (Some(planned), true) if (trade.tp - planned).abs() > f64::EPSILON => price_gap(trade.tp - planned, digits),
+        (Some(planned), true) if !negligible(trade.tp - planned, digits) => price_gap(trade.tp - planned, digits),
         (Some(_), true) => t!("ui.plan.on_plan"),
         _ => NONE.to_owned(),
     };
@@ -97,7 +108,8 @@ pub(crate) fn plan_rows(plan: &EntryPlan, trade: &Trade, currency: &str, digits:
     let risk_gap = match (plan.risk, trade.risk) {
         (Some(planned), Some(actual)) if planned > 0.0 => {
             let over = actual - planned;
-            (signed(over, &format::price(over.abs())), if over > f64::EPSILON { Tone::Loss } else { Tone::Neutral })
+            let tone = if over > 0.0 && !negligible(over, MONEY_DIGITS) { Tone::Loss } else { Tone::Neutral };
+            (signed(over, MONEY_DIGITS, &format::price(over.abs())), tone)
         }
         _ => (NONE.to_owned(), Tone::Neutral),
     };
@@ -328,6 +340,24 @@ mod tests {
             assert_eq!(by_label(&rows, "Giá vào").tone, Tone::Profit);
             assert_eq!(by_label(&rows, "Giá vào").gap, "\u{2212}0.10 (trượt giá)");
             assert_eq!(by_label(&rows, "Stop loss").gap, "đúng kế hoạch");
+        });
+    }
+
+    #[test]
+    fn an_averaged_entry_that_shows_as_the_planned_price_is_no_slippage() {
+        crate::i18n::with_text(crate::i18n::Lang::Vi, || {
+            let planned = EntryPlan { entry: Some(3632.289), ..plan() };
+            // Rounding noise of an entry averaged over two deals, and an average finer than
+            // the symbol's three decimals.
+            for open in [3632.289 + 4e-13, 3632.2894] {
+                let rows = plan_rows(&planned, &trade(Side::Short, open, 0.0, 0.0), "USD", 3);
+                let entry = by_label(&rows, "Giá vào");
+                assert_eq!(entry.actual, "3632.289", "open {open}");
+                assert_eq!(entry.gap, "đúng giá", "open {open}");
+                assert_eq!(entry.tone, Tone::Neutral, "open {open}");
+            }
+            let rows = plan_rows(&planned, &trade(Side::Short, 3632.288, 0.0, 0.0), "USD", 3);
+            assert_eq!(by_label(&rows, "Giá vào").gap, "+0.001 (trượt giá)", "one point is a gap");
         });
     }
 

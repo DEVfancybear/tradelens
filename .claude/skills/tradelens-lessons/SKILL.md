@@ -218,6 +218,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   side or nearer the entry than `STOP_AT_ENTRY` of the price. Why: an averaged entry 1e-14 from a
   break-even stop gave +51 108 265 454 R on average; a BTC stop 0.35 from the entry gave 461 R. Check:
   `the_r_of_a_trade_comes_from_a_stop_on_its_losing_side` (`crates/core/tests/trades.rs`).
+- **A price gap is judged at the decimals it is shown with, never against `f64::EPSILON`.** An
+  entry averaged over several deals (`trades.rs`: `entry_value / entry_volume`) carries rounding
+  noise, and its average can be finer than the symbol's prices. Why: Chi tiết lệnh showed
+  `+0.000 (trượt giá)` for a fill at the planned 3632.289. Check:
+  `an_averaged_entry_that_shows_as_the_planned_price_is_no_slippage` (`ui/plan_vs_actual.rs`).
 - **The legacy data folder** `%APPDATA%\default` is only copied (`core::legacy::adopt`), never modified or deleted.
 - **The user's private data** (Notion export, real database) is for local checks only. Never commit it, and never copy its content into fixtures or docs.
 
