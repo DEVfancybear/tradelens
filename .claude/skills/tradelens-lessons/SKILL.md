@@ -163,6 +163,7 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   - Why: the CI runners are slow, so tests passed locally and failed on CI.
 - **Lost presses:** a page redraws once its data is read, and a press that lands then hits a control being replaced.
   - Turn tags and options on with `common::toggle_on`, which presses again when a press is lost.
+  - A day of a date-and-time field (`moment_field`: Thời gian vào/ra) is picked with `pick_day`, which closes the calendar. Since NSH 0.9 the popup stays open after a pick of a new day, for the hour and minute; a press on the picked day again closes it. Why: on the macOS runner the open popup covered "Thời gian ra" and took its press ("is covered: a press there reaches `view:…`"); on Windows the field lay outside it and the press outside closed it.
   - Before pressing, wait for a data-driven element (e.g. `role:button[Sửa]`) to appear.
   - After Escape, wait for the screen to reach a known state before pressing again.
 - **Keyboard:** a harness that uses `press_key` must set `config.environment.os = Os::Linux`; without it `press_key` types nothing.

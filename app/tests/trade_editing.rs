@@ -328,17 +328,11 @@ fn a_journal_kept_in_r_is_typed_in_r_with_a_symbol_in_order_and_its_own_source()
     app.wait_for_within("text:/^Nhật ký ghi bằng R\\. Có giá vào/", WAIT).expect("the form leads with R");
 
     app.type_text("label:Symbol", "eth/usd").expect("a symbol as it is written by hand");
-    let this_month = |day: u32| {
-        let today = chrono::Local::now().date_naive();
-        chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), chrono::Datelike::month(&today), day)
-            .expect("a day of the month")
-            .format("%Y-%m-%d")
-            .to_string()
-    };
-    app.press("label:Thời gian vào").expect("the calendar");
-    app.press(&format!("role:button[{}]", this_month(3))).expect("a day");
-    app.press("label:Thời gian ra").expect("the calendar");
-    app.press(&format!("role:button[{}]", this_month(3))).expect("a day");
+    let today = chrono::Local::now().date_naive();
+    let third = chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), chrono::Datelike::month(&today), 3)
+        .expect("a day of the month");
+    pick_day(&mut app, "Thời gian vào", third);
+    pick_day(&mut app, "Thời gian ra", third);
     app.type_text("label:Kết quả (R)", "1.5").expect("the result in R");
     app.wait_for_within("text:/^Tự tính: R nhập tay \\+1\\.5R$/", WAIT).expect("the line follows");
     app.press("role:button[Lưu lệnh]").expect("saves");
@@ -500,12 +494,10 @@ fn a_price_typed_with_five_decimals_is_stored_whole_and_a_symbol_in_lower_case_i
     let today = chrono::Local::now().date_naive();
     let day = chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), chrono::Datelike::month(&today), 3)
         .expect("a day of the month");
-    app.press("label:Thời gian vào").expect("the calendar");
-    app.press(&format!("role:button[{}]", day.format("%Y-%m-%d"))).expect("a day");
+    pick_day(&mut app, "Thời gian vào", day);
     app.type_text("label:Giờ vào", "0900").expect("a time");
     app.press_key("enter").expect("kept");
-    app.press("label:Thời gian ra").expect("the calendar");
-    app.press(&format!("role:button[{}]", day.format("%Y-%m-%d"))).expect("a day");
+    pick_day(&mut app, "Thời gian ra", day);
     app.type_text("label:Giờ ra", "1000").expect("a time");
     app.press_key("enter").expect("kept");
     app.type_text("label:Khối lượng", "0.5").expect("volume");
@@ -602,4 +594,23 @@ fn the_free_room_of_the_list_is_shared_between_columns_and_the_last_one_ends_at_
     assert!(narrow_edge < 120.0, "the last column is its own width from the edge: {narrow_edge}");
     assert!(setup < 2.0 * time, "Setup takes {setup} points where the closing time takes {time}");
     assert!(setup > time * 0.5, "the room is shared, not taken from Setup: {setup} against {time}");
+}
+
+/// Picks `day` in the calendar of the date-and-time field `label` and closes the calendar. A pick of
+/// another day than the field holds keeps the popup open for the hour and minute (NSH 0.9), and a
+/// press on the picked day again closes it; a pick of the day it holds closes it at once. Left open,
+/// the popup covered the next field on the macOS runner and took the press meant for it.
+fn pick_day(app: &mut Headless, label: &str, day: chrono::NaiveDate) {
+    let button = format!("role:button[{}]", day.format("%Y-%m-%d"));
+    app.press(&format!("label:{label}")).expect("the field opens its calendar");
+    app.wait_for_within(&button, WAIT).expect("the calendar shows the day");
+    app.press(&button).expect("the day is picked");
+    for _ in 0..5 {
+        if app.wait_for_gone(&button, Duration::from_secs(2)).is_ok() {
+            return;
+        }
+        // Still open: the picked day again closes it. A press that finds it already gone is fine.
+        app.press(&button).ok();
+    }
+    panic!("the calendar of {label} did not close");
 }

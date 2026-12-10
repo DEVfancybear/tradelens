@@ -466,13 +466,9 @@ fn a_trade_typed_in_by_hand_is_stored_with_its_journal() {
         let today = chrono::Local::now().date_naive();
         chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), chrono::Datelike::month(&today), day)
             .expect("a day of the month")
-            .format("%Y-%m-%d")
-            .to_string()
     };
-    app.press("label:Thời gian vào").expect("the opening time opens the calendar");
-    app.press(&format!("role:button[{}]", this_month(3))).expect("opened");
-    app.press("label:Thời gian ra").expect("the closing time opens the calendar");
-    app.press(&format!("role:button[{}]", this_month(4))).expect("closed");
+    pick_day(&mut app, "Thời gian vào", this_month(3));
+    pick_day(&mut app, "Thời gian ra", this_month(4));
     app.type_text("label:Khối lượng", "0.8").expect("volume");
     app.type_text("label:Giá vào", "1.2684").expect("open price");
     app.type_text("label:Giá ra", "1.2651").expect("close price");
@@ -633,4 +629,23 @@ fn the_plan_prompt_shows_its_form_and_escape_or_the_close_button_close_it_writin
     app.wait_for_gone("Lưu kế hoạch", WAIT).expect("the dialog closes again");
     app.wait(Duration::from_millis(400)).expect("the app runs");
     assert!(no_plan(&db) && no_flag(&db), "the close button wrote nothing");
+}
+
+/// Picks `day` in the calendar of the date-and-time field `label` and closes the calendar. A pick of
+/// another day than the field holds keeps the popup open for the hour and minute (NSH 0.9), and a
+/// press on the picked day again closes it; a pick of the day it holds closes it at once. Left open,
+/// the popup covered the next field on the macOS runner and took the press meant for it.
+fn pick_day(app: &mut Headless, label: &str, day: chrono::NaiveDate) {
+    let button = format!("role:button[{}]", day.format("%Y-%m-%d"));
+    app.press(&format!("label:{label}")).expect("the field opens its calendar");
+    app.wait_for_within(&button, WAIT).expect("the calendar shows the day");
+    app.press(&button).expect("the day is picked");
+    for _ in 0..5 {
+        if app.wait_for_gone(&button, Duration::from_secs(2)).is_ok() {
+            return;
+        }
+        // Still open: the picked day again closes it. A press that finds it already gone is fine.
+        app.press(&button).ok();
+    }
+    panic!("the calendar of {label} did not close");
 }
