@@ -307,15 +307,14 @@ pub(crate) fn recent_trades(
     build(rows, None, Shape::Recent, (on_open, |_, _| {}), empty)
 }
 
-/// The look of the table's parts. The hand shows over the rows, which all open (or tick) on a
-/// press, and over the sort buttons; not over the titles, nor over a table with no rows. The
-/// cells cannot set it: they lie under the table's hit layer, and the cursor is that layer's
-/// or an ancestor's.
-/// `rows_cursor` is the cursor class over the rows.
-fn classes(rows_cursor: &str) -> DataTableClasses {
+/// The look of the table's parts. The hand shows over the rows' cells, which all open (or tick) on
+/// a press, and over the sort buttons; not over the titles, below the last row or over the empty
+/// slot. The hit layer over the rows shows the cursor of the cell under the pointer, the cell's
+/// padding included (longbridge/nsh#4971, NSH 0.9), so the cell's own class sets it.
+fn classes() -> DataTableClasses {
     let mut classes = DataTableClasses::default();
-    classes.root = Some(format!("rounded-lg border border-border bg-card {rows_cursor}").into());
-    classes.header = Some("border-b border-border bg-secondary/50 cursor-default".into());
+    classes.root = Some("rounded-lg border border-border bg-card".into());
+    classes.header = Some("border-b border-border bg-secondary/50".into());
     classes.sort_indicator = Some("cursor-pointer".into());
     classes.header_cell = Some("px-3 text-xs font-medium text-muted-foreground".into());
     classes.header_content = Some("gap-1".into());
@@ -326,7 +325,7 @@ fn classes(rows_cursor: &str) -> DataTableClasses {
     classes.row = Some("border-b border-border".into());
     classes.row_hover = Some("bg-accent/50".into());
     classes.row_selected = Some("bg-accent".into());
-    classes.cell = Some("px-3 text-sm".into());
+    classes.cell = Some("px-3 text-sm cursor-pointer".into());
     classes.fixed_edge = Some("bg-border".into());
     classes
 }
@@ -338,8 +337,6 @@ fn build(
     (on_open, on_select): (impl Fn(usize) + Copy + 'static, impl Fn(usize, bool) + Copy + 'static),
     empty: impl Fn() -> (String, String) + Copy + 'static,
 ) -> impl IntoElement {
-    // A memo: the parts are styled again only when the table gains its first row or loses its last.
-    let rows_cursor = computed(move || if rows().is_empty() { "cursor-default" } else { "cursor-pointer" });
     let (current, change, sortable) = match sorting {
         Some(Sorting { current, change }) => (Some(current), Some(change), Sortable::Yes),
         None => (None, None, Sortable::No),
@@ -354,7 +351,7 @@ fn build(
             .header_height(px(HEADER_HEIGHT))
             .column_selectable(false)
             .movable_columns(false)
-            .classes(move || classes(rows_cursor.get()))
+            .classes(classes())
             .sort(move || {
                 current.as_ref().and_then(|current| current()).map(|s| {
                     let mut sort = DataTableSort::default();
