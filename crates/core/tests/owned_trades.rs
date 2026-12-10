@@ -220,12 +220,29 @@ fn a_result_in_r_does_not_hide_money_that_is_given() {
 }
 
 #[test]
-fn a_trade_needs_money_or_an_r() {
+fn a_trade_may_be_stored_with_only_its_times_and_filled_in_later() {
     let mut db = Db::in_memory().expect("opens");
     let account = db.upsert_account(&info("1", "A")).expect("account");
-    let none = ManualTrade { profit: None, result_r: None, ..typed() };
-    assert!(db.add_manual_trade(account, &none).is_err());
-    assert_eq!(db.deals(None).expect("deals").len(), 0);
+    let bare = ManualTrade {
+        symbol: " ".into(),
+        volume: None,
+        open_price: None,
+        close_price: None,
+        sl: 0.0,
+        tp: 0.0,
+        profit: None,
+        commission: 0.0,
+        result_r: None,
+        ..typed()
+    };
+    let key = db.add_manual_trade(account, &bare).expect("nothing is required");
+    let stored = db.manual_trade(&key).expect("reads").expect("an owned trade");
+    assert_eq!(stored.symbol, "");
+    assert_eq!((stored.volume, stored.open_price, stored.close_price, stored.result_r), (None, None, None, None));
+
+    db.update_manual_trade(&key, &typed()).expect("the trader fills it in");
+    let filled = db.manual_trade(&key).expect("reads").expect("an owned trade");
+    assert_eq!((filled.symbol.as_str(), filled.profit), ("EURUSD", Some(275.0)));
 }
 
 #[test]

@@ -34,13 +34,14 @@ const MANUAL_ACCOUNT: &str = tradelens_core::MANUAL_LOGIN;
 
 const SIDES: &[Side] = &[Side::Long, Side::Short];
 
-/// What the form asks first, and what it insists on.
+/// What the form asks first. No field is required in either: the trader types what they know and
+/// fills in the rest later by editing the trade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Lead {
-    /// Money: the lot, the prices and the profit are needed; the result in R is optional.
+    /// Money: the lot, the prices and the profit come first; the result in R comes last.
     Money,
-    /// R: a journal kept in R (no money), or a trade of which little is known. The result in R leads
-    /// and the lot, the prices and the money are optional; the R can come from the prices and the stop.
+    /// R: a journal kept in R (no money), or a trade of which little is known. The result in R leads,
+    /// and when it is left empty it comes from the prices and the stop, if they say one.
     R,
 }
 
@@ -79,6 +80,19 @@ struct Zone {
     lead: Lead,
     /// A trade whose time of day was never known may stay so.
     date_only_ok: bool,
+    /// The day on `clock` a trade with neither of its days typed is put on.
+    today: chrono::NaiveDate,
+}
+
+impl Zone {
+    /// How times typed for `account` become stored ones, today being the day it is now on that clock;
+    /// a day typed without a time of day is its midnight, unless the trade is kept in R.
+    fn of(snapshot: &Snapshot, account: Option<&Account>, lead: Lead) -> Self {
+        let clock = typed_clock(snapshot, account);
+        let now = chrono::Utc::now().timestamp_millis();
+        let today = crate::zone::today_on(clock, account.and_then(|a| a.server_offset_min), now);
+        Self { clock, lead, date_only_ok: false, today }
+    }
 }
 
 /// The clock times are typed on: the one the trader chose to see times on (their own zone, or
@@ -89,10 +103,10 @@ fn typed_clock(snapshot: &Snapshot, account: Option<&Account>) -> Clock {
 }
 
 /// The parts of the trade form that can be told wrong, in the order the form shows them (a trade kept
-/// in R shows its result before the rest: see [`Part::rank`]).
+/// in R shows its result before the rest: see [`Part::rank`]). No field is required: a part is told
+/// wrong only for what was typed in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
-    Symbol,
     Opened,
     Closed,
     Volume,
@@ -103,19 +117,18 @@ enum Part {
 }
 
 impl Part {
-    const COUNT: usize = 8;
+    const COUNT: usize = 7;
 
     /// Which of the form's element refs it has.
     fn index(self) -> usize {
         match self {
-            Part::Symbol => 0,
-            Part::Opened => 1,
-            Part::Closed => 2,
-            Part::Volume => 3,
-            Part::OpenPrice => 4,
-            Part::ClosePrice => 5,
-            Part::Profit => 6,
-            Part::ResultR => 7,
+            Part::Opened => 0,
+            Part::Closed => 1,
+            Part::Volume => 2,
+            Part::OpenPrice => 3,
+            Part::ClosePrice => 4,
+            Part::Profit => 5,
+            Part::ResultR => 6,
         }
     }
 
@@ -141,59 +154,44 @@ impl Problem {
     }
 }
 
-/// A number that must be above zero when the form asks for money (`lead`) or when it is typed: it is
-/// noted in `problems` when it is not, and `None` is what an empty one that may be gives.
-fn positive(problems: &mut Vec<Problem>, lead: Lead, value: Option<f64>, part: Part, what: &str) -> Option<f64> {
+/// A number that, when typed, must be above zero: it is noted in `problems` when it is not. An empty
+/// one stays `None`.
+fn positive(problems: &mut Vec<Problem>, value: Option<f64>, part: Part, what: &str) -> Option<f64> {
     match value {
         Some(v) if v.is_finite() && v > 0.0 => Some(v),
         Some(_) => {
             problems.push(Problem::new(part, t!("manual_entry.problem.positive", what = what)));
             None
         }
-        None => {
-            if lead == Lead::Money {
-                problems.push(Problem::new(part, t!("manual_entry.problem.positive", what = what)));
-            }
-            None
-        }
+        None => None,
     }
 }
 
 /// The trade to store from what was typed, or everything to fix (each said under its field), first
 /// the one the form shows first.
+///
+/// Nothing is required. A time with no day takes the other one whole (day and time of day), and a
+/// form with neither day is a trade of today; the trader fills in the rest later by editing it.
 fn build_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Problem>> {
-    let needed = zone.lead == Lead::Money;
     let mut problems = Vec::new();
-    if input.symbol.trim().is_empty() {
-        problems.push(Problem::new(Part::Symbol, t!("manual_entry.problem.symbol")));
-    }
-    let volume = positive(&mut problems, zone.lead, input.volume, Part::Volume, &t!("manual_entry.field.volume"));
-    let open_price =
-        positive(&mut problems, zone.lead, input.open_price, Part::OpenPrice, &t!("manual_entry.field.open_price"));
+    let volume = positive(&mut problems, input.volume, Part::Volume, &t!("manual_entry.field.volume"));
+    let open_price = positive(&mut problems, input.open_price, Part::OpenPrice, &t!("manual_entry.field.open_price"));
     let close_price =
-        positive(&mut problems, zone.lead, input.close_price, Part::ClosePrice, &t!("manual_entry.field.close_price"));
-    let mut day = |moment: MomentValue, part: Part, what: &str| {
-        let day = moment.day;
-        if day.is_none() {
-            problems.push(Problem::new(part, t!("manual_entry.problem.no_day", what = what)));
-        }
-        day
-    };
-    let (open_day, close_day) = (
-        day(input.opened, Part::Opened, &t!("manual_entry.field.opened")),
-        day(input.closed, Part::Closed, &t!("manual_entry.field.closed")),
-    );
+        positive(&mut problems, input.close_price, Part::ClosePrice, &t!("manual_entry.field.close_price"));
+    let day_missing = input.opened.day.is_none() || input.closed.day.is_none();
+    let today = MomentValue::of_day(zone.today);
+    let dated = |moment: MomentValue| moment.day.is_some().then_some(moment);
+    let opened = dated(input.opened).or(dated(input.closed)).unwrap_or(today);
+    let closed = dated(input.closed).or(dated(input.opened)).unwrap_or(today);
     // Without a time of day on either end the trade is kept by its days; one typed makes both known.
     let date_only =
-        (zone.lead == Lead::R || zone.date_only_ok) && input.opened.time.is_none() && input.closed.time.is_none();
-    let time = |day: chrono::NaiveDate, time: Option<chrono::NaiveTime>| {
-        zone.clock.server_ms(day.and_time(time.unwrap_or(chrono::NaiveTime::MIN)))
+        (zone.lead == Lead::R || zone.date_only_ok || day_missing) && opened.time.is_none() && closed.time.is_none();
+    let time = |moment: MomentValue| {
+        let day = moment.day.unwrap_or(zone.today);
+        zone.clock.server_ms(day.and_time(moment.time.unwrap_or(chrono::NaiveTime::MIN)))
     };
-    let times =
-        open_day.zip(close_day).map(|(open, close)| (time(open, input.opened.time), time(close, input.closed.time)));
-    if let Some((open, close)) = times
-        && close < open
-    {
+    let (open_time, close_time) = (time(opened), time(closed));
+    if close_time < open_time {
         problems.push(Problem::new(Part::Closed, t!("manual_entry.problem.closed_before_opened")));
     }
     let mut finite = |value: Option<f64>, part: Part, what: &str| match value {
@@ -205,13 +203,10 @@ fn build_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Proble
     };
     let profit = finite(input.profit, Part::Profit, &t!("manual_entry.field.profit"));
     let result_r = finite(input.result_r, Part::ResultR, &t!("manual_entry.what.result_r"));
-    if needed && input.profit.is_none() {
-        problems.push(Problem::new(Part::Profit, t!("manual_entry.problem.profit")));
-    }
-    let (Some((open_time, close_time)), true) = (times, problems.is_empty()) else {
+    if !problems.is_empty() {
         problems.sort_by_key(|problem| problem.part.rank(zone.lead));
         return Err(problems);
-    };
+    }
     let mut trade = ManualTrade {
         symbol: input.symbol.trim().to_owned(),
         side: input.side,
@@ -229,10 +224,8 @@ fn build_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Proble
         result_r,
     };
     if trade.profit.is_none() && trade.result_r.is_none() {
-        // A trade without money is kept by its R: the one the prices and the stop say.
-        trade.result_r = Some(
-            trade.computed_r().ok_or_else(|| vec![Problem::new(Part::ResultR, t!("manual_entry.problem.result_r"))])?,
-        );
+        // A trade without money is kept by its R when the prices and the stop say one.
+        trade.result_r = trade.computed_r();
     }
     Ok(trade)
 }
@@ -451,7 +444,6 @@ impl Inputs {
 
     /// Makes every field forget what was said about it when it is edited. Call once, while the page is built.
     fn watching(self) -> Self {
-        self.forget_on_edit(Part::Symbol, move || self.symbol.get());
         self.forget_on_edit(Part::Opened, move || self.opened.tracked());
         self.forget_on_edit(Part::Closed, move || (self.opened.tracked(), self.closed.tracked()));
         self.forget_on_edit(Part::Volume, move || self.volume.get());
@@ -524,11 +516,7 @@ fn entry_page(round: Signal<u32>, notice: Signal<Option<String>>) -> impl IntoEl
         let snapshot = store.snapshot_now();
         let account = inputs.account.get_untracked();
         let account_row = account.parse::<i64>().ok().and_then(|id| snapshot.accounts.iter().find(|a| a.id == id));
-        let zone = Zone {
-            clock: typed_clock(&snapshot, account_row),
-            lead: lead_of(&snapshot, &account),
-            date_only_ok: false,
-        };
+        let zone = Zone::of(&snapshot, account_row, lead_of(&snapshot, &account));
         let Some(trade) = inputs.checked(zone) else { return };
         let mut entry = JournalEntry::default();
         fields.draft().apply(&mut entry);
@@ -547,7 +535,11 @@ fn entry_page(round: Signal<u32>, notice: Signal<Option<String>>) -> impl IntoEl
                             nav::show_trade(key);
                         }
                         After::Continue => {
-                            notice.set(Some(t!("manual_entry.saved_next", symbol = symbol)));
+                            notice.set(Some(if symbol.is_empty() {
+                                t!("manual_entry.saved_next_plain")
+                            } else {
+                                t!("manual_entry.saved_next", symbol = symbol)
+                            }));
                             round.update(|n| *n += 1);
                         }
                     },
@@ -697,11 +689,12 @@ fn edit_page(key: &TradeKey, stored: &ManualTrade) -> impl IntoElement {
     let account_row = snapshot.accounts.iter().find(|a| a.id == key.account_id);
     let clock = typed_clock(&snapshot, account_row);
     let inputs = Inputs::of(key.account_id.to_string(), stored, clock).watching();
-    // A trade that lacks something (money, a lot, prices, a time of day) may stay without it; one that
-    // has everything is held to it, as when it was typed.
+    // A trade that lacks something (money, a lot, prices, a time of day) leads with its R, as one
+    // kept in R; one that has everything is shown as it was typed.
     let complete =
         stored.profit.is_some() && stored.volume.is_some() && stored.open_price.is_some() && !stored.date_only;
-    let zone = Zone { clock, lead: if complete { Lead::Money } else { Lead::R }, date_only_ok: stored.date_only };
+    let lead = if complete { Lead::Money } else { Lead::R };
+    let zone = Zone { date_only_ok: stored.date_only, ..Zone::of(&snapshot, account_row, lead) };
     let account = account_row.map_or_else(|| t!("manual_entry.account_n", id = key.account_id), Account::title);
     let busy = signal(false);
     let failure = signal(None::<String>);
@@ -809,7 +802,7 @@ fn number(
 fn preview_line(store: Store, inputs: Inputs, lead: Lead) -> String {
     let snapshot = store.snapshot();
     let account = inputs.account.get().parse::<i64>().ok().and_then(|id| snapshot.accounts.iter().find(|a| a.id == id));
-    let zone = Zone { clock: typed_clock(&snapshot, account), lead, date_only_ok: false };
+    let zone = Zone::of(&snapshot, account, lead);
     computed_line(&inputs.tracked(), zone, account.map_or("", |a| a.currency.as_str()))
 }
 
@@ -852,9 +845,7 @@ fn who_row(inputs: Inputs, account_title: String, mode: TradeMode) -> impl IntoE
                     .into_element(),
             },
         ))
-        .child(checked_field(
-            inputs,
-            Part::Symbol,
+        .child(field(
             "Symbol",
             text_field("Symbol", None, "XAUUSD", move || symbol.get(), move |t| symbol.set(t.to_owned())),
         ))
@@ -1020,7 +1011,17 @@ mod tests {
     }
 
     fn zone(lead: Lead) -> Zone {
-        Zone { clock: Clock { server_offset_min: None, local_offset_min: 420 }, lead, date_only_ok: false }
+        Zone {
+            clock: Clock { server_offset_min: None, local_offset_min: 420 },
+            lead,
+            date_only_ok: false,
+            today: day(25),
+        }
+    }
+
+    /// The start of a day of the month, as stored on the trader's clock.
+    fn midnight(d: u32) -> i64 {
+        tradelens_core::time::to_ms(day(d).and_time(NaiveTime::MIN))
     }
 
     /// Runs `check` where the text is Vietnamese.
@@ -1094,15 +1095,14 @@ mod tests {
                 assert_eq!(problem.part, part, "{}", problem.message);
                 assert!(problem.message.contains(text), "{}", problem.message);
             };
-            said(fix(|i| i.symbol = " ".into()), Part::Symbol, "symbol");
-            said(fix(|i| i.volume = None), Part::Volume, "Khối lượng");
-            said(fix(|i| i.close_price = Some(0.0)), Part::ClosePrice, "Giá ra");
-            said(fix(|i| i.opened = MomentValue::default()), Part::Opened, "Thời gian vào");
+            said(fix(|i| i.volume = Some(0.0)), Part::Volume, "Khối lượng");
+            said(fix(|i| i.close_price = Some(-1.0)), Part::ClosePrice, "Giá ra");
             said(fix(|i| i.closed = moment(20, 15, 0)), Part::Closed, "sau thời gian vào");
-            said(fix(|i| i.profit = None), Part::Profit, "Nhập lãi/lỗ");
+            said(fix(|i| i.profit = Some(f64::NAN)), Part::Profit, "Lãi/lỗ");
         });
         crate::i18n::with_text(crate::i18n::Lang::En, || {
-            let refused = build_trade(&TradeInput { volume: None, ..input() }, zone(Lead::Money)).expect_err("refused");
+            let refused =
+                build_trade(&TradeInput { volume: Some(0.0), ..input() }, zone(Lead::Money)).expect_err("refused");
             assert_eq!(refused[0].message, "Volume must be a number greater than 0");
         });
     }
@@ -1110,63 +1110,100 @@ mod tests {
     #[test]
     fn every_problem_is_listed_the_one_the_form_shows_first_first() {
         in_vietnamese(|| {
+            let wrong =
+                TradeInput { closed: moment(20, 15, 0), volume: Some(0.0), result_r: Some(f64::INFINITY), ..input() };
+            let parts = |lead| -> Vec<Part> {
+                build_trade(&wrong, zone(lead)).expect_err("refused").iter().map(|p| p.part).collect()
+            };
+            assert_eq!(parts(Lead::Money), [Part::Closed, Part::Volume, Part::ResultR]);
+            // A journal kept in R shows its result before the rest.
+            assert_eq!(parts(Lead::R), [Part::ResultR, Part::Closed, Part::Volume]);
+        });
+    }
+
+    #[test]
+    fn an_empty_form_is_a_trade_of_today_kept_by_its_day() {
+        in_vietnamese(|| {
             let empty = TradeInput {
-                symbol: String::new(),
+                symbol: "  ".into(),
+                side: Side::Long,
+                opened: MomentValue::default(),
                 closed: MomentValue::default(),
                 volume: None,
+                open_price: None,
+                close_price: None,
+                sl: None,
+                tp: None,
                 profit: None,
+                commission: None,
+                swap: None,
+                result_r: None,
+            };
+            for lead in [Lead::Money, Lead::R] {
+                let trade = build_trade(&empty, zone(lead)).expect("nothing is required");
+                assert_eq!(trade.symbol, "");
+                assert_eq!((trade.open_time, trade.close_time), (midnight(25), midnight(25)), "today, on {lead:?}");
+                assert!(trade.date_only, "no time of day was typed");
+                assert_eq!((trade.volume, trade.profit, trade.result_r), (None, None, None));
+            }
+        });
+    }
+
+    #[test]
+    fn a_time_left_empty_takes_the_other_one() {
+        in_vietnamese(|| {
+            let only_opened = TradeInput { closed: MomentValue::default(), ..input() };
+            let trade = build_trade(&only_opened, zone(Lead::Money)).expect("valid");
+            assert_eq!(trade.close_time, trade.open_time, "closed when it opened, until the trader says otherwise");
+            assert!(!trade.date_only, "the time of day typed is kept");
+
+            let only_closed_day =
+                TradeInput { opened: MomentValue::default(), closed: MomentValue::of_day(day(21)), ..input() };
+            let trade = build_trade(&only_closed_day, zone(Lead::Money)).expect("valid");
+            assert_eq!((trade.open_time, trade.close_time), (midnight(21), midnight(21)));
+            assert!(trade.date_only, "a day with no time is kept by its day");
+        });
+    }
+
+    #[test]
+    fn a_trade_without_money_keeps_the_r_its_stop_says_or_none() {
+        in_vietnamese(|| {
+            let bare = TradeInput {
+                volume: None,
+                open_price: None,
+                close_price: None,
+                sl: None,
+                profit: None,
+                commission: None,
+                result_r: None,
+                opened: MomentValue::of_day(day(20)),
+                closed: MomentValue::of_day(day(21)),
                 ..input()
             };
-            let parts: Vec<Part> =
-                build_trade(&empty, zone(Lead::Money)).expect_err("refused").iter().map(|p| p.part).collect();
-            assert_eq!(parts, [Part::Symbol, Part::Closed, Part::Volume, Part::Profit]);
-        });
-        // A journal kept in R shows its result before the rest.
-        assert!(Part::ResultR.rank(Lead::R) < Part::Symbol.rank(Lead::R));
-        assert!(Part::ResultR.rank(Lead::Money) > Part::Profit.rank(Lead::Money));
-    }
-
-    #[test]
-    fn a_trade_kept_in_r_needs_only_its_r_or_what_makes_one() {
-        in_vietnamese(trade_kept_in_r_needs_only_its_r_or_what_makes_one);
-    }
-
-    fn trade_kept_in_r_needs_only_its_r_or_what_makes_one() {
-        let bare = TradeInput {
-            volume: None,
-            open_price: None,
-            close_price: None,
-            sl: None,
-            profit: None,
-            commission: None,
-            result_r: None,
-            opened: MomentValue::of_day(day(20)),
-            closed: MomentValue::of_day(day(21)),
-            ..input()
-        };
-        let refused = build_trade(&bare, zone(Lead::R)).expect_err("nothing says how it went");
-        assert_eq!(refused.len(), 1);
-        assert_eq!(refused[0].part, Part::ResultR, "said under the result in R");
-        assert!(refused[0].message.contains("kết quả (R)"), "{}", refused[0].message);
-        let with_r = build_trade(&TradeInput { result_r: Some(-1.0), ..bare.clone() }, zone(Lead::R)).expect("valid");
-        assert_eq!((with_r.profit, with_r.result_r, with_r.volume, with_r.date_only), (None, Some(-1.0), None, true));
-        assert_eq!(
-            with_r.gaps(),
-            tradelens_core::Gaps::VOLUME.with(tradelens_core::Gaps::PRICE).with(tradelens_core::Gaps::TIME)
-        );
-
-        // The prices and the stop make the R, and it is stored (the trade has no money to read it from).
-        let measured =
-            TradeInput { open_price: Some(100.0), close_price: Some(103.0), sl: Some(98.0), side: Side::Long, ..bare };
-        assert_eq!(build_trade(&measured, zone(Lead::R)).expect("valid").result_r, Some(1.5));
-    }
-
-    #[test]
-    fn the_money_form_keeps_asking_for_money_even_when_an_r_is_typed() {
-        in_vietnamese(|| {
+            let unknown = build_trade(&bare, zone(Lead::R)).expect("nothing is required");
+            assert_eq!((unknown.profit, unknown.result_r), (None, None));
+            let with_r =
+                build_trade(&TradeInput { result_r: Some(-1.0), ..bare.clone() }, zone(Lead::R)).expect("valid");
+            assert_eq!(
+                (with_r.profit, with_r.result_r, with_r.volume, with_r.date_only),
+                (None, Some(-1.0), None, true)
+            );
+            assert_eq!(
+                with_r.gaps(),
+                tradelens_core::Gaps::VOLUME.with(tradelens_core::Gaps::PRICE).with(tradelens_core::Gaps::TIME)
+            );
+            // The prices and the stop make the R, and it is stored (the trade has no money to read it from).
+            let measured = TradeInput {
+                open_price: Some(100.0),
+                close_price: Some(103.0),
+                sl: Some(98.0),
+                side: Side::Long,
+                ..bare
+            };
+            assert_eq!(build_trade(&measured, zone(Lead::R)).expect("valid").result_r, Some(1.5));
+            // The money form takes an R without money too.
             let typed = TradeInput { profit: None, result_r: Some(1.0), ..input() };
-            assert!(build_trade(&typed, zone(Lead::Money)).expect_err("refused")[0].message.starts_with("Nhập lãi/lỗ"));
-            assert!(build_trade(&typed, zone(Lead::R)).is_ok());
+            assert_eq!(build_trade(&typed, zone(Lead::Money)).expect("valid").result_r, Some(1.0));
         });
     }
 

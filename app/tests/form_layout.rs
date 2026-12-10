@@ -298,12 +298,15 @@ fn start_new_entry(fixture: &Fixture) -> Headless {
 }
 
 #[test]
-fn a_missing_field_is_said_under_that_field_and_not_in_the_column_of_images() {
+fn a_wrong_value_is_said_under_its_field_and_not_in_the_column_of_images() {
     let fixture = Fixture::new();
     let mut app = start_new_entry(&fixture);
+    // No field is required: only what is typed wrong is said.
+    app.type_text("label:Khối lượng", "0").expect("a lot of 0");
+    app.type_text("label:Giá vào", "0").expect("an entry price of 0");
+    app.type_text("label:Giá ra", "0").expect("an exit price of 0");
     app.press("role:button[Lưu lệnh]").expect("saves");
-    app.wait_for_within("text:/Nhập mã giao dịch/", WAIT).expect("the symbol is asked for");
-    app.wait_for("text:/^Thời gian ra chưa chọn/").expect("so is the closing time");
+    app.wait_for_within("text:/^Khối lượng phải là số/", WAIT).expect("the lot is told wrong");
     let nodes = app.screen().layout_nodes();
     let images = texts_of(&nodes, &["Ảnh & đính kèm"]).first().copied().expect("the images card");
     let by_prefix = |prefix: &str| {
@@ -313,11 +316,9 @@ fn a_missing_field_is_said_under_that_field_and_not_in_the_column_of_images() {
             .unwrap_or_else(|| panic!("no text starts with {prefix:?}"))
     };
     for (message, caption, control) in [
-        ("Nhập mã giao dịch", "Symbol", "label:Symbol"),
-        ("Thời gian ra chưa chọn", "Thời gian ra", "label:Thời gian ra"),
         ("Khối lượng phải là số", "Khối lượng", "label:Khối lượng"),
         ("Giá vào phải là số", "Giá vào", "label:Giá vào"),
-        ("Nhập lãi/lỗ", "Lãi/lỗ", "label:Lãi/lỗ"),
+        ("Giá ra phải là số", "Giá ra", "label:Giá ra"),
     ] {
         let said = by_prefix(message);
         let caption = texts_of(&nodes, &[caption]).first().copied().expect("the caption");
@@ -340,9 +341,11 @@ fn a_missing_field_is_said_under_that_field_and_not_in_the_column_of_images() {
         );
     }
     // Editing a field takes its message away.
-    app.type_text("label:Symbol", "EURUSD").expect("a symbol");
-    app.wait_for_gone("text:/Nhập mã giao dịch/", WAIT).expect("the message goes when the field is edited");
-    app.wait_for("text:/^Khối lượng phải là số/").expect("the others stay");
+    app.clear("label:Khối lượng").expect("the lot clears");
+    app.type_text("label:Khối lượng", "0.5").expect("a lot");
+    app.wait_for_gone("text:/^Khối lượng phải là số/", WAIT).expect("the message goes when the field is edited");
+    app.wait_for("text:/^Giá vào phải là số/").expect("the others stay");
+    assert_eq!(fixture.db().deals(None).expect("reads"), Vec::new(), "nothing is stored while a value is wrong");
 }
 
 /// The box of the card whose title is `title` (right of the sidebar): the view the title is in.

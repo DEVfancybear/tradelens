@@ -341,7 +341,6 @@ fn bad_manual_trades_are_refused() {
     let mut db = Db::in_memory().unwrap();
     let account_id = db.upsert_account(&info(1000.0)).unwrap();
     let good = manual(Side::Long, "2026.11.19 08:00:00", "2026.11.19 09:00:00");
-    assert!(db.add_manual_trade(account_id, &ManualTrade { symbol: " ".into(), ..good.clone() }).is_err());
     assert!(db.add_manual_trade(account_id, &ManualTrade { volume: Some(0.0), ..good.clone() }).is_err());
     assert!(db.add_manual_trade(account_id, &ManualTrade { open_price: Some(f64::NAN), ..good.clone() }).is_err());
     assert!(db.add_manual_trade(404, &good).is_err(), "the account must exist");

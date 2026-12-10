@@ -29,9 +29,6 @@ core.db.setup_name_taken:
 core.manual.many_deals:
   vi: "lệnh này gồm nhiều deal (chốt từng phần hoặc đảo chiều), không sửa được"
   en: "this trade is made of several deals (partial closes or a reversal), so it cannot be edited"
-core.manual.no_symbol:
-  vi: "thiếu mã giao dịch"
-  en: "the symbol is missing"
 core.manual.volume:
   vi: "khối lượng"
   en: "volume"
@@ -59,9 +56,6 @@ core.manual.must_be_number:
 core.manual.money_must_be_numbers:
   vi: "lãi/lỗ và phí phải là số"
   en: "profit/loss and fees must be numbers"
-core.manual.need_profit_or_r:
-  vi: "nhập lãi/lỗ hoặc kết quả R của lệnh"
-  en: "enter the trade's profit/loss or its result in R"
 core.manual.close_before_open:
   vi: "thời gian ra phải sau thời gian vào"
   en: "the exit time must be after the entry time"

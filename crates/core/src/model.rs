@@ -666,7 +666,7 @@ pub struct ManualTrade {
     /// The take profit; 0 for none.
     pub tp: f64,
     /// The profit before commission and swap; `None` when the money of the trade is not known, in
-    /// which case `result_r` says how it went.
+    /// which case `result_r`, when given, says how it went.
     pub profit: Option<f64>,
     /// Costs only count when the money is known (`profit` is given).
     pub commission: f64,

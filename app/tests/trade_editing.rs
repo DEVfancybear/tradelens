@@ -325,8 +325,7 @@ fn a_journal_kept_in_r_is_typed_in_r_with_a_symbol_in_order_and_its_own_source()
     app.wait_for_within("BTCUSD", WAIT).expect("the journal's trades");
     app.press("role:button[Thêm lệnh]").expect("the add button");
     app.wait_for_within("Nhập lệnh & nhật ký thủ công", WAIT).expect("the form opens");
-    app.wait_for_within("text:/^Nhật ký ghi bằng R: lot, giá và lãi\\/lỗ không bắt buộc/", WAIT)
-        .expect("the form leads with R");
+    app.wait_for_within("text:/^Nhật ký ghi bằng R\\. Có giá vào/", WAIT).expect("the form leads with R");
 
     app.type_text("label:Symbol", "eth/usd").expect("a symbol as it is written by hand");
     let this_month = |day: u32| {
@@ -340,9 +339,6 @@ fn a_journal_kept_in_r_is_typed_in_r_with_a_symbol_in_order_and_its_own_source()
     app.press(&format!("role:button[{}]", this_month(3))).expect("a day");
     app.press("label:Thời gian ra").expect("the calendar");
     app.press(&format!("role:button[{}]", this_month(3))).expect("a day");
-    app.press("role:button[Lưu lệnh]").expect("saves with nothing to say how it went");
-    app.wait_for_within("text:/Nhập kết quả \\(R\\) của lệnh/", WAIT).expect("the form says what is missing");
-
     app.type_text("label:Kết quả (R)", "1.5").expect("the result in R");
     app.wait_for_within("text:/^Tự tính: R nhập tay \\+1\\.5R$/", WAIT).expect("the line follows");
     app.press("role:button[Lưu lệnh]").expect("saves");

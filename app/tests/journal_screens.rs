@@ -459,9 +459,6 @@ fn a_trade_typed_in_by_hand_is_stored_with_its_journal() {
     app.press("role:button[Thêm lệnh]").expect("the add button");
     app.wait_for("Nhập lệnh & nhật ký thủ công").expect("the form opens");
 
-    app.press("role:button[Lưu lệnh]").expect("saves an empty form");
-    app.wait_for("text:/Nhập mã giao dịch/").expect("the form says what is missing");
-
     app.type_text("label:Symbol", "GBPUSD").expect("symbol");
     common::toggle_on(&mut app, "role:button[Chiều: Sell]");
     // The times are chosen from the calendar: the 3rd and the 4th of this month, both at 00:00.
@@ -499,6 +496,27 @@ fn a_trade_typed_in_by_hand_is_stored_with_its_journal() {
     assert_eq!(entry.notes, "Vào sớm vì sợ lỡ");
     assert_eq!(entry.tags, ["news"]);
     app.wait_for("Chi tiết lệnh").expect("the new trade opens");
+}
+
+#[test]
+fn an_empty_trade_form_is_saved_as_a_trade_to_fill_in_later() {
+    let fixture = Fixture::new();
+    seed(&mut fixture.db());
+    let mut app = fixture.start();
+    app.press("role:button[Lệnh]").expect("the trades row is a button");
+    app.wait_for("Hiển thị 2 / 2 lệnh").expect("the trades load");
+    app.press("role:button[Thêm lệnh]").expect("the add button");
+    app.wait_for("Nhập lệnh & nhật ký thủ công").expect("the form opens");
+
+    app.press("role:button[Lưu lệnh]").expect("saves an empty form");
+    let db = fixture.db();
+    wait_until("the empty trade being stored", || {
+        db.deals(None).expect("reads").iter().filter(|(_, d)| d.ticket < 0).count() == 2
+    });
+    let typed: Vec<Deal> =
+        db.deals(None).expect("reads").into_iter().map(|(_, d)| d).filter(|d| d.ticket < 0).collect();
+    assert!(typed.iter().all(|d| d.symbol.is_empty()), "no symbol was asked for");
+    app.wait_for_within("Chi tiết lệnh", WAIT).expect("the new trade opens, to be filled in later");
 }
 
 #[test]

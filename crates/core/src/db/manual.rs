@@ -113,10 +113,8 @@ fn load_parts(conn: &Connection, key: &TradeKey) -> Result<Option<Parts>> {
 
 /// `trade` as it will be stored, or what is wrong with it.
 fn checked(trade: &ManualTrade) -> Result<ManualTrade> {
+    // No field is required; what is given must still make sense.
     let symbol = symbol::normalise(&trade.symbol);
-    if symbol.is_empty() {
-        return Err(DbError::Invalid(crate::tr!("core.manual.no_symbol")));
-    }
     for (label, value) in [
         ("core.manual.volume", trade.volume),
         ("core.manual.open_price", trade.open_price),
@@ -137,9 +135,6 @@ fn checked(trade: &ManualTrade) -> Result<ManualTrade> {
     }
     if [trade.profit, Some(trade.commission), Some(trade.swap)].iter().flatten().any(|v| !v.is_finite()) {
         return Err(DbError::Invalid(crate::tr!("core.manual.money_must_be_numbers")));
-    }
-    if trade.profit.is_none() && trade.result_r.is_none() {
-        return Err(DbError::Invalid(crate::tr!("core.manual.need_profit_or_r")));
     }
     if trade.close_time < trade.open_time {
         return Err(DbError::Invalid(crate::tr!("core.manual.close_before_open")));
@@ -202,8 +197,9 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`DbError::Invalid`] when the symbol is empty, a lot or a price is not a positive number,
-    /// neither the profit nor the result in R is given, or the trade closes before it opens;
+    /// [`DbError::Invalid`] when a lot or a price given is not a positive number, a level, an amount
+    /// or the result in R given is not a number, or the trade closes before it opens. No field is
+    /// required: the symbol may be empty, and the money and the R may both be missing;
     /// [`DbError::Sqlite`] when the account does not exist or the write fails.
     pub fn add_manual_trade(&mut self, account_id: i64, trade: &ManualTrade) -> Result<TradeKey> {
         let trade = checked(trade)?;
