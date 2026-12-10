@@ -436,6 +436,58 @@ fn the_figures_of_the_list_fit_their_columns_and_their_titles() {
     assert!(checked >= 12, "the figures and the titles were found on screen: {checked}");
 }
 
+/// The account the deals of the only trade stored are filed under, once it is stored.
+fn account_of_the_trade(db: &Db) -> i64 {
+    wait_until("the trade being stored", || deal_count(db) > 0);
+    db.deals(None).expect("deals")[0].0
+}
+
+#[test]
+fn a_form_opened_before_the_accounts_are_read_files_the_trade_under_the_first_one() {
+    let fixture = Fixture::new();
+    let mut app = start(&fixture);
+    app.press("role:button[Thêm lệnh]").expect("the add button");
+    app.wait_for_within("Nhập lệnh & nhật ký thủ công", WAIT).expect("the form opens");
+    // The account comes after the form opened, as a slow first read of the data brings it.
+    let account = fixture.db().upsert_account(&info()).expect("an account");
+    nsh_app_tradelens::data_changed();
+    app.type_text("label:Symbol", "EURUSD").expect("symbol");
+    wait_until_shown(&mut app, "5012345");
+    app.press("role:button[Lưu lệnh]").expect("saves");
+    app.wait_for_within("Chi tiết lệnh", WAIT).expect("the trade opens");
+    assert_eq!(account_of_the_trade(&fixture.db()), account, "filed under the account, not the manual one");
+}
+
+#[test]
+fn an_account_the_trader_picked_stays_when_the_accounts_are_read_again() {
+    let fixture = Fixture::new();
+    fixture.db().upsert_account(&info()).expect("an account");
+    let mut app = start(&fixture);
+    app.press("role:button[Thêm lệnh]").expect("the add button");
+    app.wait_for_within("Nhập lệnh & nhật ký thủ công", WAIT).expect("the form opens");
+    wait_until_shown(&mut app, "5012345");
+    // The choice shows the account it holds: the list is open once the manual-entry account shows.
+    app.press("role:combobox[Tài khoản]").expect("the account choice opens");
+    app.wait_for_within("Tài khoản nhập tay", WAIT).expect("the list of accounts");
+    app.press("Tài khoản nhập tay").expect("the manual-entry account is picked");
+    app.wait_for_gone("text:/5012345/", WAIT).expect("the choice holds the manual-entry account");
+    // Another account arrives and every page reads the data again: the trader's pick stays.
+    fixture.db().upsert_account(&AccountInfo { login: "7000001".into(), ..info() }).expect("another account");
+    nsh_app_tradelens::data_changed();
+    app.wait(Duration::from_millis(1_000)).expect("the app reads again");
+    app.press("role:button[Lưu lệnh]").expect("saves");
+    app.wait_for_within("Chi tiết lệnh", WAIT).expect("the trade opens");
+    let db = fixture.db();
+    let filed = account_of_the_trade(&db);
+    let manual = db.accounts().expect("accounts").into_iter().find(|a| a.login == tradelens_core::MANUAL_LOGIN);
+    assert_eq!(Some(filed), manual.map(|a| a.id), "filed under the account the trader picked");
+}
+
+/// Waits until `needle` is a text on screen (an account's title in the form's choice).
+fn wait_until_shown(app: &mut Headless, needle: &str) {
+    app.wait_for_within(&format!("text:/{needle}/"), WAIT).unwrap_or_else(|e| panic!("{needle} shows: {e}"));
+}
+
 #[test]
 fn a_price_typed_with_five_decimals_is_stored_whole_and_a_symbol_in_lower_case_is_normalised() {
     let fixture = Fixture::new();
@@ -465,8 +517,8 @@ fn a_price_typed_with_five_decimals_is_stored_whole_and_a_symbol_in_lower_case_i
 
     let db = fixture.db();
     // The page can show the trade before the background write has stored it: wait for the rows. The
-    // trade is read from the account its deals are in: a form opened before the accounts were read
-    // files it under the manual-entry account.
+    // trade is read from the account its deals are in: which account it goes to is the business of
+    // `a_form_opened_before_the_accounts_are_read_files_the_trade_under_the_first_one`.
     let stored_key = || {
         let (account_id, position_id) =
             db.deals(None).expect("deals").iter().map(|(account, d)| (*account, d.position_id)).next()?;

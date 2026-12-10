@@ -148,6 +148,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** on Tổng kết, pressing Tuần/Tháng quickly made the page jump. Each switch dropped the "Câu hỏi tổng kết" form for "Đang tải…" while the next review and template were read, then built it again: the card collapsed to one line and back, and everything under it (Lệnh nổi bật) moved up and down.
 - **Check:** `switching_week_and_month_quickly_keeps_the_review_form_on_screen` (`app/tests/review_screens.rs`) watches every batch with `Headless::observe`: no "Đang tải…" text is set and the form's save button is never removed.
 
+### 2.5 A default taken from the data follows the data until the trader picks
+- **Rule:** a form's default that comes from the snapshot (the account a new trade goes to) is a `computed` over `store.snapshot()`, and an `effect` sets the field to it while the trader has not chosen; the field's own `on_change` marks it chosen. Never read it once from `snapshot_now()` while the page is built: the page can be built before the first read.
+- **Why:** "Thêm lệnh" opened before the accounts were read put the empty list's fallback, the account of hand-entered trades, in the account choice, and the trade was filed there. Found as a flaky `a_price_typed_with_five_decimals…` under a loaded quality gate.
+- **Check:** `a_form_opened_before_the_accounts_are_read_files_the_trade_under_the_first_one` and `an_account_the_trader_picked_stays_when_the_accounts_are_read_again` (`app/tests/trade_editing.rs`).
+
 ## 3. Headless tests
 
 - **Waiting:**

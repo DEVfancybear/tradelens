@@ -304,6 +304,8 @@ struct Inputs {
     problems: Signal<Vec<Problem>>,
     marks: Marks,
     account: Signal<String>,
+    /// The trader picked the account: it no longer follows the default as the accounts are read.
+    account_chosen: Signal<bool>,
     symbol: Signal<String>,
     side: Signal<Side>,
     opened: Moment,
@@ -326,6 +328,7 @@ impl Inputs {
             problems: signal(Vec::new()),
             marks: Marks::new(),
             account: signal(account),
+            account_chosen: signal(false),
             symbol: signal(String::new()),
             side: signal(Side::Long),
             opened: Moment::new(MomentValue::default()),
@@ -353,6 +356,7 @@ impl Inputs {
             problems: signal(Vec::new()),
             marks: Marks::new(),
             account: signal(account),
+            account_chosen: signal(false),
             symbol: signal(trade.symbol.clone()),
             side: signal(trade.side),
             opened: Moment::new(moment(trade.open_time)),
@@ -494,16 +498,30 @@ fn lead_of(snapshot: &Snapshot, account: &str) -> Lead {
     if keeps_r_only(snapshot, account) { Lead::R } else { Lead::Money }
 }
 
+/// The account a new trade goes to unless the trader picks another: the one in view, else the first
+/// one, else the app's account of hand-entered trades.
+fn default_account(snapshot: &Snapshot, filter: AccountFilter) -> String {
+    match filter {
+        AccountFilter::One(id) => id.to_string(),
+        AccountFilter::All => snapshot.accounts.first().map_or_else(|| MANUAL_ACCOUNT.to_owned(), |a| a.id.to_string()),
+    }
+}
+
 fn entry_page(round: Signal<u32>, notice: Signal<Option<String>>) -> impl IntoElement {
     let store = store();
     let write = writer();
-    let default_account = match store.accounts.get_untracked() {
-        AccountFilter::One(id) => id.to_string(),
-        AccountFilter::All => {
-            store.snapshot_now().accounts.first().map_or_else(|| MANUAL_ACCOUNT.to_owned(), |a| a.id.to_string())
-        }
-    };
-    let inputs = Inputs::new(default_account).watching();
+    let default = computed(move || default_account(&store.snapshot(), store.accounts.get()));
+    let inputs = Inputs::new(default.get_untracked()).watching();
+    // The form may open before the accounts are read: until the trader picks one, it follows them,
+    // so a trade is not filed under the account of hand-entered trades for having been quick.
+    effect(move || {
+        let account = default.get();
+        untracked(|| {
+            if !inputs.account_chosen.get() && inputs.account.get() != account {
+                inputs.account.set(account);
+            }
+        });
+    });
     let fields = JournalFields::of(Draft::default());
     let shots = signal(Vec::<Attachment>::new());
     let busy = signal(false);
@@ -835,7 +853,10 @@ fn who_row(inputs: Inputs, account_title: String, mode: TradeMode) -> impl IntoE
                     t!("manual_entry.field.account"),
                     accounts,
                     move || SharedString::from(inputs.account.get()),
-                    move |value| inputs.account.set(value.to_string()),
+                    move |value| {
+                        inputs.account_chosen.set(true);
+                        inputs.account.set(value.to_string());
+                    },
                 )
                 .into_element(),
                 TradeMode::Edit(_) => view()
