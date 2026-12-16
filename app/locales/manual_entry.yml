@@ -93,6 +93,12 @@ manual_entry.problem.positive:
 manual_entry.problem.closed_before_opened:
   vi: "Thời gian ra phải sau thời gian vào."
   en: "The exit time must be after the entry time."
+manual_entry.problem.opened_in_future:
+  vi: "Thời gian vào không được sau thời điểm hiện tại."
+  en: "The entry time cannot be later than now."
+manual_entry.problem.closed_in_future:
+  vi: "Thời gian ra không được sau thời điểm hiện tại."
+  en: "The exit time cannot be later than now."
 manual_entry.problem.number:
   vi: "%{what} phải là một số"
   en: "%{what} must be a number"

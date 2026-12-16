@@ -461,14 +461,9 @@ fn a_trade_typed_in_by_hand_is_stored_with_its_journal() {
 
     app.type_text("label:Symbol", "GBPUSD").expect("symbol");
     common::toggle_on(&mut app, "role:button[Chiều: Sell]");
-    // The times are chosen from the calendar: the 3rd and the 4th of this month, both at 00:00.
-    let this_month = |day: u32| {
-        let today = chrono::Local::now().date_naive();
-        chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), chrono::Datelike::month(&today), day)
-            .expect("a day of the month")
-    };
-    pick_day(&mut app, "Thời gian vào", this_month(3));
-    pick_day(&mut app, "Thời gian ra", this_month(4));
+    // The times are chosen from the calendar: the 3rd and the 4th of a month already past them, at 00:00.
+    pick_day(&mut app, "Thời gian vào", a_past_day(3));
+    pick_day(&mut app, "Thời gian ra", a_past_day(4));
     app.type_text("label:Khối lượng", "0.8").expect("volume");
     app.type_text("label:Giá vào", "1.2684").expect("open price");
     app.type_text("label:Giá ra", "1.2651").expect("close price");
@@ -631,14 +626,22 @@ fn the_plan_prompt_shows_its_form_and_escape_or_the_close_button_close_it_writin
     assert!(no_plan(&db) && no_flag(&db), "the close button wrote nothing");
 }
 
-/// Picks `day` in the calendar of the date-and-time field `label` and closes the calendar. A pick of
-/// another day than the field holds keeps the popup open for the hour and minute (NSH 0.9), and a
-/// press on the picked day again closes it; a pick of the day it holds closes it at once. Left open,
-/// the popup covered the next field on the macOS runner and took the press meant for it.
+/// Picks `day` in the calendar of the date-and-time field `label` and closes the calendar. The calendar
+/// opens on the month of the field's value (this month when empty) and goes back a month while the
+/// day is not shown. A pick of another day than the field holds keeps the popup open for the hour and
+/// minute (NSH 0.9), and a press on the picked day again closes it; a pick of the day it holds closes
+/// it at once. Left open, the popup covered the next field on the macOS runner and took the press
+/// meant for it.
 fn pick_day(app: &mut Headless, label: &str, day: chrono::NaiveDate) {
     let button = format!("role:button[{}]", day.format("%Y-%m-%d"));
     app.press(&format!("label:{label}")).expect("the field opens its calendar");
-    app.wait_for_within(&button, WAIT).expect("the calendar shows the day");
+    app.wait_for_within("role:button[Tháng trước]", WAIT).expect("the calendar opens");
+    let mut months_back = 0;
+    while app.wait_for_within(&button, Duration::from_secs(2)).is_err() {
+        assert!(months_back < 2, "the calendar of {label} never shows {day}");
+        app.press("role:button[Tháng trước]").expect("the calendar goes back a month");
+        months_back += 1;
+    }
     app.press(&button).expect("the day is picked");
     for _ in 0..5 {
         if app.wait_for_gone(&button, Duration::from_secs(2)).is_ok() {
@@ -648,4 +651,23 @@ fn pick_day(app: &mut Headless, label: &str, day: chrono::NaiveDate) {
         app.press(&button).ok();
     }
     panic!("the calendar of {label} did not close");
+}
+
+/// The days of the month a test picks run up to this one.
+const LAST_DAY_PICKED: u32 = 4;
+
+/// Day `n` (at most [`LAST_DAY_PICKED`]) of a month whose first days are already past: this month after
+/// its 4th, else the month before. A trade typed on it is never later than now (the form refuses one
+/// that is), whatever day of the month the test runs on.
+fn a_past_day(n: u32) -> chrono::NaiveDate {
+    use chrono::Datelike;
+    assert!(n <= LAST_DAY_PICKED, "day {n} may be still to come on the {LAST_DAY_PICKED}th");
+    let today = chrono::Local::now().date_naive();
+    let first = today.with_day(1).expect("every month has a first day");
+    let month = if today.day() > LAST_DAY_PICKED {
+        first
+    } else {
+        first.checked_sub_months(chrono::Months::new(1)).expect("a month before")
+    };
+    month.with_day(n).expect("a day every month has")
 }

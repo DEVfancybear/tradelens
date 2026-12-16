@@ -82,6 +82,8 @@ struct Zone {
     date_only_ok: bool,
     /// The day on `clock` a trade with neither of its days typed is put on.
     today: chrono::NaiveDate,
+    /// "Now" on the scale of stored times: no trade may be entered or closed after it.
+    now: i64,
 }
 
 impl Zone {
@@ -89,9 +91,11 @@ impl Zone {
     /// a day typed without a time of day is its midnight, unless the trade is kept in R.
     fn of(snapshot: &Snapshot, account: Option<&Account>, lead: Lead) -> Self {
         let clock = typed_clock(snapshot, account);
-        let now = chrono::Utc::now().timestamp_millis();
-        let today = crate::zone::today_on(clock, account.and_then(|a| a.server_offset_min), now);
-        Self { clock, lead, date_only_ok: false, today }
+        let now_utc = chrono::Utc::now().timestamp_millis();
+        let server_offset_min = account.and_then(|a| a.server_offset_min);
+        let today = crate::zone::today_on(clock, server_offset_min, now_utc);
+        let now = crate::zone::stored_now(server_offset_min, clock.local_offset_min, now_utc);
+        Self { clock, lead, date_only_ok: false, today, now }
     }
 }
 
@@ -172,6 +176,7 @@ fn positive(problems: &mut Vec<Problem>, value: Option<f64>, part: Part, what: &
 ///
 /// Nothing is required. A time with no day takes the other one whole (day and time of day), and a
 /// form with neither day is a trade of today; the trader fills in the rest later by editing it.
+/// Neither time may be later than now: a journal holds trades that happened.
 fn build_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Problem>> {
     let mut problems = Vec::new();
     let volume = positive(&mut problems, input.volume, Part::Volume, &t!("manual_entry.field.volume"));
@@ -191,7 +196,12 @@ fn build_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Proble
         zone.clock.server_ms(day.and_time(moment.time.unwrap_or(chrono::NaiveTime::MIN)))
     };
     let (open_time, close_time) = (time(opened), time(closed));
-    if close_time < open_time {
+    if open_time > zone.now {
+        problems.push(Problem::new(Part::Opened, t!("manual_entry.problem.opened_in_future")));
+    }
+    if close_time > zone.now {
+        problems.push(Problem::new(Part::Closed, t!("manual_entry.problem.closed_in_future")));
+    } else if close_time < open_time {
         problems.push(Problem::new(Part::Closed, t!("manual_entry.problem.closed_before_opened")));
     }
     let mut finite = |value: Option<f64>, part: Part, what: &str| match value {
@@ -1037,6 +1047,7 @@ mod tests {
             lead,
             date_only_ok: false,
             today: day(25),
+            now: tradelens_core::time::to_ms(day(25).and_time(at(9, 30))),
         }
     }
 
@@ -1139,6 +1150,59 @@ mod tests {
             assert_eq!(parts(Lead::Money), [Part::Closed, Part::Volume, Part::ResultR]);
             // A journal kept in R shows its result before the rest.
             assert_eq!(parts(Lead::R), [Part::ResultR, Part::Closed, Part::Volume]);
+        });
+    }
+
+    #[test]
+    fn a_time_later_than_now_is_refused_under_its_field() {
+        in_vietnamese(|| {
+            let refused = |input: TradeInput| -> Vec<(Part, String)> {
+                let problems = build_trade(&input, zone(Lead::Money)).expect_err("a time after now must be refused");
+                problems.into_iter().map(|p| (p.part, p.message)).collect()
+            };
+            let later_today = TradeInput { opened: moment(25, 9, 0), closed: moment(25, 9, 31), ..input() };
+            assert_eq!(
+                refused(later_today),
+                [(Part::Closed, "Thời gian ra không được sau thời điểm hiện tại.".into())]
+            );
+            let next_month = TradeInput {
+                opened: MomentValue { day: NaiveDate::from_ymd_opt(2026, 12, 31), time: Some(at(12, 2)) },
+                closed: MomentValue { day: NaiveDate::from_ymd_opt(2026, 12, 31), time: Some(at(12, 45)) },
+                ..input()
+            };
+            assert_eq!(
+                refused(next_month),
+                [
+                    (Part::Opened, "Thời gian vào không được sau thời điểm hiện tại.".into()),
+                    (Part::Closed, "Thời gian ra không được sau thời điểm hiện tại.".into()),
+                ]
+            );
+            // Up to now, the minute included, is fine.
+            let until_now = TradeInput { opened: moment(25, 9, 0), closed: moment(25, 9, 30), ..input() };
+            assert!(build_trade(&until_now, zone(Lead::Money)).is_ok());
+        });
+        crate::i18n::with_text(crate::i18n::Lang::En, || {
+            let tomorrow = TradeInput { opened: moment(26, 8, 0), closed: moment(26, 9, 0), ..input() };
+            let refused = build_trade(&tomorrow, zone(Lead::Money)).expect_err("refused");
+            assert_eq!(refused[0].message, "The entry time cannot be later than now.");
+        });
+    }
+
+    #[test]
+    fn a_trade_typed_on_the_servers_clock_is_compared_with_now_on_it() {
+        in_vietnamese(|| {
+            // On a server at UTC+2 with the trader at UTC+7, 09:30 for the trader is 04:30 on the server:
+            // 09:00 typed in the trader's zone is before it, 10:00 is after it.
+            let on_server = Zone {
+                clock: Clock { server_offset_min: Some(120), local_offset_min: 420 },
+                now: tradelens_core::time::to_ms(day(25).and_time(at(4, 30))),
+                ..zone(Lead::Money)
+            };
+            let before = TradeInput { opened: moment(25, 8, 0), closed: moment(25, 9, 0), ..input() };
+            assert!(build_trade(&before, on_server).is_ok());
+            let after = TradeInput { opened: moment(25, 8, 0), closed: moment(25, 10, 0), ..input() };
+            let refused = build_trade(&after, on_server).expect_err("after now on the server");
+            assert_eq!(refused[0].part, Part::Closed);
         });
     }
 

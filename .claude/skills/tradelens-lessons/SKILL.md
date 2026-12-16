@@ -307,6 +307,11 @@ The user is explicit: "kiểm tra = app thật" (check on the real app). Passing
 - **Why:** the overview test seeded trades at the UTC clock on an account with no server offset. Between local midnight and UTC midnight (00:00 to 07:00 at UTC+7) the page's "today" was a day later than the trades', so the discipline card read `0 / 5` instead of `2 / 5`. It passed on CI (UTC) and on a developer's machine by day. The week review tests had the opposite slip: they computed the week from UTC while the page used the machine's clock, which fails on Monday mornings at UTC+7.
 - **Check:** run the screen tests between 00:00 and 07:00 at UTC+7 (or on the first hours of a Monday, or of a month), and `rg -n 'Utc::now\(\)\.date_naive' app/tests` must print nothing.
 
+### 7.3 A trade typed by hand is never later than now; a test types days already past
+- **Rule:** `build_trade` (`pages/manual_entry.rs`) refuses an entry or exit time later than `Zone::now`, which is `zone::stored_now` (§7.1), so the comparison is made on the stored scale. A screen test that picks a day for "Thời gian vào/ra" takes it from `a_past_day(n)` (the 3rd or 4th of a month already past them), never "day n of this month", and `pick_day` goes back a month ("Tháng trước") when the day is not shown.
+- **Why:** a trade typed on 10/12 with the date 31/12/2026 was saved and showed as a winning day on Lịch P/L, three weeks ahead. The tests picked the 3rd and 4th of the current month, so with the check they would have failed on the 1st to 4th of every month.
+- **Check:** `a_time_later_than_now_is_refused_under_its_field` and `a_trade_typed_on_the_servers_clock_is_compared_with_now_on_it` (unit tests of `manual_entry.rs`); `rg -n 'pick_day\(&mut' app/tests` and each day picked comes from `a_past_day`.
+
 ## 8. Bilingual text (NSH i18n)
 
 ### 8.1 Text goes through `t!`, and only on the engine thread

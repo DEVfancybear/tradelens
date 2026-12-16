@@ -328,9 +328,7 @@ fn a_journal_kept_in_r_is_typed_in_r_with_a_symbol_in_order_and_its_own_source()
     app.wait_for_within("text:/^Nhật ký ghi bằng R\\. Có giá vào/", WAIT).expect("the form leads with R");
 
     app.type_text("label:Symbol", "eth/usd").expect("a symbol as it is written by hand");
-    let today = chrono::Local::now().date_naive();
-    let third = chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), chrono::Datelike::month(&today), 3)
-        .expect("a day of the month");
+    let third = a_past_day(3);
     pick_day(&mut app, "Thời gian vào", third);
     pick_day(&mut app, "Thời gian ra", third);
     app.type_text("label:Kết quả (R)", "1.5").expect("the result in R");
@@ -491,9 +489,7 @@ fn a_price_typed_with_five_decimals_is_stored_whole_and_a_symbol_in_lower_case_i
     app.press("role:button[Thêm lệnh]").expect("the add button");
     app.wait_for_within("Nhập lệnh & nhật ký thủ công", WAIT).expect("the form opens");
     app.type_text("label:Symbol", "eurusd").expect("symbol");
-    let today = chrono::Local::now().date_naive();
-    let day = chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), chrono::Datelike::month(&today), 3)
-        .expect("a day of the month");
+    let day = a_past_day(3);
     pick_day(&mut app, "Thời gian vào", day);
     app.type_text("label:Giờ vào", "0900").expect("a time");
     app.press_key("enter").expect("kept");
@@ -596,14 +592,22 @@ fn the_free_room_of_the_list_is_shared_between_columns_and_the_last_one_ends_at_
     assert!(setup > time * 0.5, "the room is shared, not taken from Setup: {setup} against {time}");
 }
 
-/// Picks `day` in the calendar of the date-and-time field `label` and closes the calendar. A pick of
-/// another day than the field holds keeps the popup open for the hour and minute (NSH 0.9), and a
-/// press on the picked day again closes it; a pick of the day it holds closes it at once. Left open,
-/// the popup covered the next field on the macOS runner and took the press meant for it.
+/// Picks `day` in the calendar of the date-and-time field `label` and closes the calendar. The calendar
+/// opens on the month of the field's value (this month when empty) and goes back a month while the
+/// day is not shown. A pick of another day than the field holds keeps the popup open for the hour and
+/// minute (NSH 0.9), and a press on the picked day again closes it; a pick of the day it holds closes
+/// it at once. Left open, the popup covered the next field on the macOS runner and took the press
+/// meant for it.
 fn pick_day(app: &mut Headless, label: &str, day: chrono::NaiveDate) {
     let button = format!("role:button[{}]", day.format("%Y-%m-%d"));
     app.press(&format!("label:{label}")).expect("the field opens its calendar");
-    app.wait_for_within(&button, WAIT).expect("the calendar shows the day");
+    app.wait_for_within("role:button[Tháng trước]", WAIT).expect("the calendar opens");
+    let mut months_back = 0;
+    while app.wait_for_within(&button, Duration::from_secs(2)).is_err() {
+        assert!(months_back < 2, "the calendar of {label} never shows {day}");
+        app.press("role:button[Tháng trước]").expect("the calendar goes back a month");
+        months_back += 1;
+    }
     app.press(&button).expect("the day is picked");
     for _ in 0..5 {
         if app.wait_for_gone(&button, Duration::from_secs(2)).is_ok() {
@@ -613,4 +617,23 @@ fn pick_day(app: &mut Headless, label: &str, day: chrono::NaiveDate) {
         app.press(&button).ok();
     }
     panic!("the calendar of {label} did not close");
+}
+
+/// The days of the month a test picks run up to this one.
+const LAST_DAY_PICKED: u32 = 4;
+
+/// Day `n` (at most [`LAST_DAY_PICKED`]) of a month whose first days are already past: this month after
+/// its 4th, else the month before. A trade typed on it is never later than now (the form refuses one
+/// that is), whatever day of the month the test runs on.
+fn a_past_day(n: u32) -> chrono::NaiveDate {
+    use chrono::Datelike;
+    assert!(n <= LAST_DAY_PICKED, "day {n} may be still to come on the {LAST_DAY_PICKED}th");
+    let today = chrono::Local::now().date_naive();
+    let first = today.with_day(1).expect("every month has a first day");
+    let month = if today.day() > LAST_DAY_PICKED {
+        first
+    } else {
+        first.checked_sub_months(chrono::Months::new(1)).expect("a month before")
+    };
+    month.with_day(n).expect("a day every month has")
 }
