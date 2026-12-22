@@ -202,6 +202,7 @@ fn day_cell(
                 text(move || note_of(&stat, figure.get()))
                     .text_xs()
                     .number_of_lines(1)
+                    .shrink_to_fit(FIGURE_MIN_SCALE)
                     .text_color(move || theme().muted_foreground),
             ),
         None if day.in_month && date <= today && !is_weekend(date) => {
@@ -338,7 +339,6 @@ pub(crate) fn mini_month(
                         .flex_1()
                         .min_w(px(0.0))
                         .h(px(COMPACT_HEIGHT))
-                        .items_center()
                         .justify_center()
                         .rounded(px(6.0))
                         .border_1()
@@ -347,7 +347,10 @@ pub(crate) fn mini_month(
                         .hover(|s| s.border_color(move || theme().ring))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
                         .child(
+                            // As wide as the cell, not as its text: a figure of six digits shrinks into it.
                             text(label)
+                                .px(px(2.0))
+                                .text_center()
                                 .text_xs()
                                 .font_family(tokens::mono)
                                 .tabular_nums()
@@ -393,7 +396,7 @@ mod tests {
         assert_eq!(figure_of(&s, Figure::Net, "USD"), ("+$330".to_owned(), Tone::Profit));
         assert_eq!(figure_of(&s, Figure::R, "USD"), ("+1.6R".to_owned(), Tone::Profit));
         assert_eq!(figure_of(&s, Figure::Trades, "USD"), ("3 lệnh".to_owned(), Tone::Neutral));
-        assert_eq!(note_of(&s, Figure::Net), "2/3 lệnh thắng");
+        assert_eq!(note_of(&s, Figure::Net), "2/3 thắng");
         let no_r = DayStat { r_trades: 0, ..s };
         assert_eq!(figure_of(&no_r, Figure::R, "USD").0, "—");
     }

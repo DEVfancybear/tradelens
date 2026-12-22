@@ -101,6 +101,7 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Check:** on the real app, narrow the window to about 1370 px wide (tiles about 160 px) and read the negative figures of Tổng quan: whole, slightly smaller.
 - **Also:** this holds for every one-line figure, not only the tiles: write a money or R figure with `chips::pnl_text` / `chips::figure_text` (both shrink), or add the clamp yourself. Why: a $399,703.50 day showed `+` alone in its Lịch cell, in the week's total and in the day's trade list, on a machine whose cells were a little narrower; the tiles had been fixed, the calendar's figures had not. Check: `rg -n -A3 'tabular_nums\(\)' app/src | rg -B3 'number_of_lines\(1\)'` and each hit has `shrink_to_fit` (or is a short figure such as a lot or a time); then a day of six figures on the real app.
 - **Also:** the clamp needs a width to shrink to. A figure placed with `items_end()` in a fixed-width column (the day's trade list in Lịch, the Net column of `breakdown`) is sized to its content, so the text got only its first piece and `shrink_to_fit` kept the sign, smaller. Let the figure span its column and align it with `.text_right()`. Check: the day's trade list of a $399,703.50 day on the real app reads `+$399,703.50`.
+- **Also:** the same goes for a figure centred by its box (`items_center()`): drop the `items_center()`, so that the text spans the box, and centre it with `.text_center()`. Why: `+399,704` ran over both borders of its day in the small month of Tổng quan, with `shrink_to_fit` set and doing nothing. Check: `a_day_of_six_figures_stays_in_its_cell_of_the_small_month` (`app/tests/layout_in_both_languages.rs`), which asks for the width a glyph really takes (7.2 points at 12 pt): the harness's own is narrower, and there the figure fitted.
 
 ### 1.15 NSH items do not shrink: say `flex_shrink(1.0)` where `min_w(0)` should take effect
 - **Rule:** NSH's default `flex_shrink` is 0 (as React Native's), unlike CSS. An item meant to narrow below its content (a chip, a text that ends in an ellipsis) needs `.flex_shrink(1.0)` as well as `.min_w(px(0.0))`, on the frame and on the text inside. A first column of a `mini_table` that holds a press target gets a minimum width (`Column::width`), never `min_w(0)` with `flex_1`. Set it on that table only, and size the other columns to what they hold, so the table still fits beside the form at the design's width: a minimum for every table pushed Playbook's "Hạng setup" out of its card and the Lệnh bỏ lỡ form under the tables at 1440 px.
@@ -143,6 +144,18 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Check:** `the_side_cards_stand_beside_the_main_ones_in_the_default_window` (`app/tests/form_layout.rs`), which also refuses a text
   that ends past its card.
 
+- **Also:** a column starts from a width of its own, never from the size of what it holds: `ui::layout::columns` (short cards beside the
+  main ones) or `columns_beside_table` (a breakdown table beside them), or `.flex_1().min_w(..)` with a side one of a fixed `.w(..)`. An
+  item with `flex_grow` and `min_w` alone has no basis: the line breaks by the longest text inside, so where the side cards stand depends
+  on the language. Why: "1/1 lệnh thắng" in the seven cells of a week pushed the side cards of Lịch P/L under the calendar at 1440 in
+  Vietnamese, while "1/1 won" left them beside it; Phân tích had them beside at 1536 in Vietnamese and under in English, and Đăng nhập &
+  sync under at every width. Check: `app/tests/layout_in_both_languages.rs` measures both languages at four widths; add a page there when
+  a text of one language moved something. After narrowing a side column, look at its longest row too (`XAUUSD` became `XAUU…`).
+- **Also:** after narrowing a main column, look at each row that ends in a link or a button, and at the page with the range "Tất cả".
+  Why: "View trades" ran out of its card until the text beside it took `.flex_1().min_w(px(0.0))`, and the hours of a whole day over the
+  heatmap read "2…" on the real app, while the headless engine, whose digits are narrower than Inter's, found them whole. Check: a test of
+  such a label asks for the room the real font needs (`assert_hours_fit`), not only for a text that is whole.
+
 ### 1.23 A drop-down list measures its own titles
 - **Rule:** the width of a `select`'s list comes from `width_of_titles` (`ui/controls.rs`), which measures the titles with
   `theme::medium_width`. Never leave it to the list, and never to `flex_auto` on the rows.
@@ -158,6 +171,19 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** "Lệnh nổi bật" put the chip and a padded button in one cell. In the default window the name ran over the Setup column; wrapped,
   the chip stood above it with the name pushed in by the button's padding. The user reported both.
 - **Check:** `the_standout_trades_of_a_review_stand_clear_of_the_columns_beside_them` (`app/tests/form_layout.rs`).
+
+### 1.25 A `data_table` gets columns that fit what they hold and the table's room
+- **Rule:** a table takes its widths from what the rows hold and from the room `on_layout` reports (`fitted` in `ui/table.rs`, used
+  by the overview's list and the trades page), not from fixed widths or `auto_fit`. A figure's width is its glyphs in `JetBrains Mono`
+  (`theme::mono_width`), a symbol's is measured in its own weight (`theme::semibold_width`).
+- **Why:** NSH's table only shares out room that is left; columns that ask for more than the card has run out of it. "Lệnh gần đây" asked
+  for 642 points and had 578 in the default window, so Setup read "Setu". `auto_fit` measures in the table's own font (`system-ui`), not
+  the cells', and only once: `XAUUSDm` read "XAUUS…" and a lot of `100.00` "100.…" at 1366 too, on the real app only. The trades page
+  kept `auto_fit` and did the same: a lot of `100.00` was cut, and `+$399,703.50` was drawn smaller than the amounts around it.
+  Widening Lot and Net alone is not enough: "Thời gian giữ" leaves the ten columns next to no room to spare at 1280 in Vietnamese.
+- **Check:** `the_recent_trades_of_the_overview_show_every_column_and_every_figure_whole` and
+  `the_trades_page_shows_every_column_and_every_large_figure_whole` (`app/tests/layout_in_both_languages.rs`); on the real app,
+  trades of six figures with a suffixed symbol at 1280.
 
 ## 2. Typing lost when data is read again
 
@@ -212,6 +238,9 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   - A day of a date-and-time field (`moment_field`: Thời gian vào/ra) is picked with `pick_day`, which closes the calendar. Since NSH 0.9 the popup stays open after a pick of a new day, for the hour and minute; a press on the picked day again closes it. Why: on the macOS runner the open popup covered "Thời gian ra" and took its press ("is covered: a press there reaches `view:…`"); on Windows the field lay outside it and the press outside closed it.
   - Before pressing, wait for a data-driven element (e.g. `role:button[Sửa]`) to appear.
   - After Escape, wait for the screen to reach a known state before pressing again.
+- **An answer on screen is not the end of its turn.** In the assistant's tests, wait for "Dừng" to go (`wait_until_answered`) before asking
+  again or pressing "Cuộc trò chuyện mới": both do nothing while the turn is open, which lasts a moment after the last word shows. Why:
+  `a_question_that_failed_is_asked_again_as_it_was` pressed the button in that moment and failed on a loaded gate ("is disabled").
 - **Keyboard:** a harness that uses `press_key` must set `config.environment.os = Os::Linux`; without it `press_key` types nothing.
 - **Swallowed panics:** NSH catches panics on the `nsh-engine` thread, so the test still passes.
   - After changing UI code, run `cargo test -p nsh-app-tradelens --lib -- --nocapture --test-threads=1 2>&1 | grep -c "panicked"`. It must print 0.

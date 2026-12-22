@@ -25,7 +25,7 @@ use crate::{
         charts::{BarItem, HeatGrid, HeatValue, heatmap, histogram, mistake_cost_bar_pickable},
         chips::pnl_text,
         controls::{link, segmented},
-        layout::columns,
+        layout::{columns, columns_beside_table},
         parts::{card, empty_state, page_with},
         tab_bar::tab_bar,
     },
@@ -94,12 +94,12 @@ pub(crate) fn analytics() -> impl IntoElement {
 
 fn content(tab: Tab, cx: Cx) -> impl IntoElement {
     match tab {
-        Tab::Overview => columns(
+        Tab::Overview => columns_beside_table(
             view().gap_6().child(heat_card(cx)).child(mistake_card(cx)).child(weekday_card(cx)),
             view().gap_6().child(session_card(cx)).child(r_card(cx)),
         )
         .into_element(),
-        Tab::Symbol => columns(
+        Tab::Symbol => columns_beside_table(
             view().gap_6().child(picked_card(
                 t!("analytics.by_symbol"),
                 t!("analytics.symbol"),
@@ -116,12 +116,12 @@ fn content(tab: Tab, cx: Cx) -> impl IntoElement {
             )),
         )
         .into_element(),
-        Tab::Time => columns(
+        Tab::Time => columns_beside_table(
             view().gap_6().child(heat_card(cx)).child(weekday_card(cx)),
             view().gap_6().child(session_card(cx)).child(hour_card(cx)),
         )
         .into_element(),
-        Tab::Setup => columns(
+        Tab::Setup => columns_beside_table(
             view().gap_6().child(picked_card(
                 t!("analytics.by_setup"),
                 t!("analytics.setup"),
@@ -138,7 +138,7 @@ fn content(tab: Tab, cx: Cx) -> impl IntoElement {
             )),
         )
         .into_element(),
-        Tab::Mistakes => columns(
+        Tab::Mistakes => columns_beside_table(
             view().gap_6().child(mistake_card(cx)),
             view().gap_6().child(picked_card(
                 t!("analytics.by_emotion"),
@@ -513,15 +513,25 @@ fn mistake_card(cx: Cx) -> impl IntoElement {
                 view()
                     .flex_row()
                     .items_end()
-                    .justify_between()
+                    .gap_3()
+                    // The total and its summary wrap in what the link leaves: in a narrow card they pushed it out.
                     .child(
                         view()
+                            .flex_1()
+                            .min_w(px(0.0))
                             .flex_row()
                             .flex_wrap()
                             .items_end()
-                            .gap_3()
+                            .gap_x_3()
                             .child(view().child(total))
-                            .child(text(summary).text_xs().pb_1().text_color(move || theme().muted_foreground)),
+                            .child(
+                                text(summary)
+                                    .flex_shrink(1.0)
+                                    .min_w(px(0.0))
+                                    .text_xs()
+                                    .pb_1()
+                                    .text_color(move || theme().muted_foreground),
+                            ),
                     )
                     .child(link(t!("analytics.mistakes.view"), move || {
                         // Every trade with a mistake, once.

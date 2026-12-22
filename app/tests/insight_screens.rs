@@ -132,7 +132,7 @@ fn the_calendar_shows_a_days_result_and_moves_between_months() {
     }
     app.wait_for("Tháng 3, 2026").expect("the month moved back to March");
     app.wait_for("+$60").expect("the 10th shows its net result in whole dollars");
-    app.wait_for("1/2 lệnh thắng").expect("and how many of its trades won");
+    app.wait_for("1/2 thắng").expect("and how many of its trades won");
     app.wait_for("+$80.00").expect("the month's total is the three trades");
     app.wait_for("Ngày lãi / lỗ").expect("the month's summary lists the days");
     app.wait_for("2 / 0").expect("both days were green");

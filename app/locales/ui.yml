@@ -214,7 +214,7 @@ ui.month_grid.weekday.sun:
   vi: "CN"
   en: "Sun"
 ui.month_grid.wins_of:
-  vi: "%{wins}/%{trades} lệnh thắng"
+  vi: "%{wins}/%{trades} thắng"
   en: "%{wins}/%{trades} won"
 ui.month_grid.wins:
   vi: "%{wins} thắng"

@@ -989,7 +989,14 @@ fn exit_editor(ctx: &Context) -> impl IntoElement {
         .child(catalog_select(t!("trade_detail.field.exit_reason"), &ctx, |f| &f.exits, exit))
         .child(dynamic(move || {
             let hint = suggestion.and_then(|key| label_of(&ctx.data().exits, key))?;
-            Some(text(t!("trade_detail.exit_hint", hint = hint)).text_xs().text_color(move || theme().muted_foreground))
+            // It wraps in the card: NSH's texts keep the width of their one line unless told to shrink.
+            Some(
+                text(t!("trade_detail.exit_hint", hint = hint))
+                    .flex_shrink(1.0)
+                    .min_w(px(0.0))
+                    .text_xs()
+                    .text_color(move || theme().muted_foreground),
+            )
         }))
 }
 
