@@ -478,6 +478,8 @@ fn the_settings_columns_are_balanced_and_fit_a_maximised_window_without_scrollin
         let mut app = fixture.start(width, height, |_| {});
         app.press("role:button[Cài đặt]").expect("the settings row");
         app.wait_for_within("text:/tradelens.db/", WAIT).expect("the data file is read");
+        // The other card that grows once the app knows more: how this build gets its updates.
+        app.wait_for_within("text:/^Chỉ bản cài đặt tự tải/", WAIT).expect("the build is known");
         let nodes = app.screen().layout_nodes();
         let column = |titles: &[&str]| {
             let cards: Vec<_> = titles.iter().map(|t| card_of(&nodes, t).bounds).collect();

@@ -233,6 +233,9 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **A layout test does not depend on how long the machine's paths are:** Settings and Nguồn dữ liệu show the path of the data file, which is in the temporary folder of the machine running the test. A test that compares heights on such a page takes the path's own height out first.
   - Why: `the_settings_columns_are_balanced_…` passed on Windows, where the path wraps onto two lines, and failed on the Ubuntu runner, where `/tmp/.tmp…/tradelens.db` takes one: the right column was 16 points shorter.
   - Check: on Windows, run the test again with `TMP` and `TEMP` set to a short new folder (`C:\<name>`), which gives Linux's one line.
+- **A layout is measured once every part that arrives late is on screen,** not once the first of them is: wait for each text that is read off the thread before calling `layout_nodes()`.
+  - Why: the same test waited for the data file's path only; under load it measured "Về TradeLens" before the line on how the build gets its updates was there, 36 points short.
+  - Check: run the test file many times at once (six copies of the test binary, four times each); one run alone passes.
 - **Temp dirs:** every test database lives in a `tempfile::TempDir` through `Fixture`, so it is removed afterwards. Leaked `.tmp*` folders once filled the disk.
 - **Regression tests:** before trusting a new test, revert the fix, confirm the test fails, then restore the fix.
 - **"Does not happen" is asserted on state, never on a short wait that times out.** Wait for something that shows the work which would have done it has run, then assert the thing is absent.
