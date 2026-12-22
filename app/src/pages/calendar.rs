@@ -16,12 +16,19 @@ use crate::{
         controls::{Variant, action_icon, icon_action, segmented},
         date_picker::{DatePick, date_pick, heading_trigger},
         icons::Icon,
-        layout::{columns, titled_card},
+        layout::titled_card,
         month_grid::{Figure, month_grid},
         parts::{empty_state, page_with, property_row},
         theme::{self as tokens, warning},
     },
 };
+
+/// The narrowest the calendar gets before the cards of the day and of the month drop below it: a day's
+/// cell still has room for its figure and the line of its wins. A 1366-point window holds both.
+const CALENDAR_MIN: f32 = 660.0;
+/// The width of the cards beside the calendar: a trade of the day with its time, symbol (`XAUUSDm`), side,
+/// R and money on one line.
+const SIDE_WIDTH: f32 = 380.0;
 
 /// The month the grid shows: a year and a month from 1 to 12.
 type Month = (i32, u32);
@@ -88,10 +95,15 @@ pub(crate) fn calendar() -> impl IntoElement {
         t!("calendar.title"),
         t!("calendar.summary"),
         account_picker(),
-        columns(
-            month_card(month, selected, figure, days, today),
-            view().gap_6().child(day_card(selected)).child(month_totals(month, days)),
-        ),
+        // Widths of their own, not the ones their texts ask for: the longer line of a day in one language
+        // must not push the side cards under the calendar.
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_start()
+            .gap_6()
+            .child(view().flex_1().min_w(px(CALENDAR_MIN)).child(month_card(month, selected, figure, days, today)))
+            .child(view().w(px(SIDE_WIDTH)).gap_6().child(day_card(selected)).child(month_totals(month, days))),
     )
 }
 
@@ -298,7 +310,7 @@ fn day_card(selected: Signal<Option<NaiveDate>>) -> impl IntoElement {
                         .accessibility_label(t!("calendar.open_trade", symbol = symbol))
                         .flex_row()
                         .items_center()
-                        .gap_3()
+                        .gap_2()
                         .h(px(36.0))
                         .rounded(px(6.0))
                         .hover(|s| s.bg(move || theme().accent))
@@ -318,7 +330,7 @@ fn day_card(selected: Signal<Option<NaiveDate>>) -> impl IntoElement {
                         // `+$399,703.50` shrank to its sign.
                         .child(
                             view()
-                                .w(px(if money.is_some() { 56.0 } else { 92.0 }))
+                                .w(px(if money.is_some() { 48.0 } else { 92.0 }))
                                 .child(pnl_text(move || r.clone()).text_xs().text_right()),
                         )
                         .children(

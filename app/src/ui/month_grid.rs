@@ -202,6 +202,7 @@ fn day_cell(
                 text(move || note_of(&stat, figure.get()))
                     .text_xs()
                     .number_of_lines(1)
+                    .shrink_to_fit(FIGURE_MIN_SCALE)
                     .text_color(move || theme().muted_foreground),
             ),
         None if day.in_month && date <= today && !is_weekend(date) => {
@@ -393,7 +394,7 @@ mod tests {
         assert_eq!(figure_of(&s, Figure::Net, "USD"), ("+$330".to_owned(), Tone::Profit));
         assert_eq!(figure_of(&s, Figure::R, "USD"), ("+1.6R".to_owned(), Tone::Profit));
         assert_eq!(figure_of(&s, Figure::Trades, "USD"), ("3 lệnh".to_owned(), Tone::Neutral));
-        assert_eq!(note_of(&s, Figure::Net), "2/3 lệnh thắng");
+        assert_eq!(note_of(&s, Figure::Net), "2/3 thắng");
         let no_r = DayStat { r_trades: 0, ..s };
         assert_eq!(figure_of(&no_r, Figure::R, "USD").0, "—");
     }

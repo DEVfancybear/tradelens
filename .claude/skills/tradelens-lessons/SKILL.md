@@ -143,6 +143,12 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Check:** `the_side_cards_stand_beside_the_main_ones_in_the_default_window` (`app/tests/form_layout.rs`), which also refuses a text
   that ends past its card.
 
+- **Also:** the main column takes `.flex_1().min_w(..)` and the side one a fixed `.w(..)`. Columns that start from the size of what they
+  hold (`ui::layout::columns`) wrap when a text in them gets longer, so where the side cards stand depends on the language. Why: "1/1 lệnh
+  thắng" in the seven cells of a week pushed the side cards of Lịch P/L under the calendar at 1440 in Vietnamese, while "1/1 won" left
+  them beside it. Check: `app/tests/layout_in_both_languages.rs` measures both languages at four widths; add a page there when a text of
+  one language moved something. After narrowing a side column, look at its longest row too (`XAUUSD` became `XAUU…`).
+
 ### 1.23 A drop-down list measures its own titles
 - **Rule:** the width of a `select`'s list comes from `width_of_titles` (`ui/controls.rs`), which measures the titles with
   `theme::medium_width`. Never leave it to the list, and never to `flex_auto` on the rows.
