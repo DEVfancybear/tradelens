@@ -42,6 +42,9 @@ struct Words {
     /// The switch that puts every trade in the analysis, and what the page's title says once they are.
     all_time: &'static str,
     analysed: &'static str,
+    /// The card of the latest trades on the overview, and the titles of its table.
+    recent: &'static str,
+    recent_titles: [&'static str; 7],
     /// The tabs of the analysis that have side cards.
     tabs: [Beside; 5],
 }
@@ -71,6 +74,8 @@ const LANGUAGES: [Words; 2] = [
         analytics: "Phân tích",
         all_time: "Khoảng thời gian: Tất cả",
         analysed: "Toàn bộ lịch sử · 6 lệnh đã đóng",
+        recent: "Lệnh gần đây",
+        recent_titles: ["Đóng lúc", "Symbol", "Chiều", "Lot", "Net", "R", "Setup"],
         tabs: [
             beside("Tổng hợp", "Giờ vào lệnh × thứ", "Theo phiên"),
             beside("Symbol", "Theo symbol", "Buy so với Sell"),
@@ -92,6 +97,8 @@ const LANGUAGES: [Words; 2] = [
         analytics: "Analytics",
         all_time: "Time range: All",
         analysed: "All history · 6 trades closed",
+        recent: "Recent trades",
+        recent_titles: ["Closed at", "Symbol", "Side", "Lot", "Net", "R", "Setup"],
         tabs: [
             beside("Summary", "Entry hour × weekday", "By session"),
             beside("Symbol", "By symbol", "Buy vs Sell"),
@@ -415,8 +422,98 @@ fn the_side_cards_of_the_overview_and_of_the_sync_stand_beside_the_main_ones() {
             };
             let (nodes, cards, on) = cards_of(&words.sync);
             assert_texts_whole(&nodes, cards, &on);
-            // The table of the overview's recent trades scrolls sideways in a narrow window: its texts are not held to this.
+            // The names of setups in the overview's recent trades end in an ellipsis: that table has its own check.
             cards_of(&words.overview);
+        }
+    }
+}
+
+/// What a glyph of a figure takes in `JetBrains Mono` at 14 pt, whatever the test's engine makes of it.
+const FIGURE_GLYPH: f32 = 8.4;
+
+/// The least of a setup's name the overview's table shows: `London…`, less a glyph for the engine's rounding.
+const SETUP_LEAST: f32 = 40.0;
+
+/// The latest trades a trader of large volumes has: a symbol with a broker's suffix, amounts of six figures
+/// and a long R, a setup whose name no column of the overview holds whole.
+fn with_large_trades(words: &Words) -> Fixture {
+    let fixture = Fixture::new();
+    let results = [(399_703.5, 31_976.0), (-118_250.0, 118_250.0), (412.5, 200.0), (-250_000.0, 20_000.0), (0.0, 50.0)];
+    let deals = (2_i64..)
+        .zip(results)
+        .flat_map(|(day, (profit, risk))| {
+            let at = |time: &str| format!("2026.11.{day:02} {time}");
+            let traded = |deal: Deal| Deal { symbol: "XAUUSDm".into(), volume: 12.5, ..deal };
+            [
+                traded(Deal { risk: Some(risk), ..deal(day * 10, day, &at("08:00:00"), DealEntry::In, 0.0) }),
+                traded(deal(day * 10 + 1, day, &at("09:00:00"), DealEntry::Out, profit)),
+            ]
+        })
+        .collect();
+    let account = AccountInfo {
+        login: "52012345".into(),
+        server: "Demo".into(),
+        currency: "USD".into(),
+        balance: Some(1_000_000.0),
+        server_offset_min: Some(0),
+        ..AccountInfo::default()
+    };
+    let mut db = fixture.db();
+    db.set_setting("language", words.code).expect("the language is chosen");
+    db.upsert_batch(&DealBatch { account, deals, positions: Vec::new() }, "test").expect("the batch is stored");
+    let account_id = db.accounts().expect("accounts read").first().expect("the account").id;
+    for position_id in 2..=6 {
+        let entry = JournalEntry { setup: "London breakout".into(), ..JournalEntry::default() };
+        db.save_journal(&TradeKey { account_id, position_id, segment: 0 }, &entry).expect("the journal is stored");
+    }
+    drop(db);
+    fixture
+}
+
+#[test]
+fn the_recent_trades_of_the_overview_show_every_column_and_every_figure_whole() {
+    let _turn = take_turn();
+    for words in &LANGUAGES {
+        let fixture = with_large_trades(words);
+        for width in WIDTHS {
+            let on = format!("{} at {width}", words.code);
+            let mut app = fixture.start(width, 1400.0, |_| {});
+            open(&mut app, words.all_time);
+            app.wait_for_within("text:London breakout", WAIT).unwrap_or_else(|e| panic!("{on}: {e}"));
+            let nodes = app.screen().layout_nodes();
+            let card = card_of(&nodes, words.recent, &on).bounds;
+            let said = |n: &LayoutNode| n.text.as_ref().map_or_default(|t| t.text.text.as_str().to_owned());
+            let shown: Vec<_> = nodes
+                .iter()
+                .filter(|n| !said(n).is_empty())
+                .filter(|n| n.bounds.origin.x.0 >= card.origin.x.0 && n.bounds.origin.x.0 < card.right().0)
+                .filter(|n| n.bounds.origin.y.0 >= card.origin.y.0 && n.bounds.origin.y.0 < card.bottom().0)
+                .collect();
+            for node in &shown {
+                // The padding of the card and the border of the table.
+                let end = card.right().0 - 21.0;
+                assert!(node.bounds.right().0 <= end, "{on}: {:?} runs past {end}: {:?}", said(node), node.bounds);
+            }
+            let all = |text: &str| {
+                let found: Vec<_> = shown.iter().filter(|n| said(n) == text).map(|n| n.bounds.size.width.0).collect();
+                assert!(!found.is_empty(), "{on}: {text:?} is in the table");
+                found
+            };
+            for title in words.recent_titles {
+                let title =
+                    shown.iter().find(|n| said(n) == title).unwrap_or_else(|| panic!("{on}: the title {title:?}"));
+                assert!(room(title) >= 1.0, "{on}: the title {:?} is cut: {}", said(title), room(title));
+            }
+            for figure in ["12.50", "+$399,703.50", "\u{2212}$118,250.00", "+12.5R", "\u{2212}12.5R"] {
+                let needed = f32::from(u8::try_from(figure.chars().count()).expect("a short figure")) * FIGURE_GLYPH;
+                let given = all(figure);
+                assert!(given.iter().all(|w| *w >= needed), "{on}: {figure:?} needs {needed} points, has {given:?}");
+            }
+            for symbol in shown.iter().filter(|n| said(n) == "XAUUSDm") {
+                assert!(room(symbol) >= 1.0, "{on}: a symbol is cut: {}", room(symbol));
+            }
+            let setups = all("London breakout");
+            assert!(setups.iter().all(|w| *w >= SETUP_LEAST), "{on}: a setup has {setups:?} points");
         }
     }
 }

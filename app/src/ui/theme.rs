@@ -63,11 +63,30 @@ pub(crate) fn warning() -> AdaptiveColor {
 }
 
 /// The room `line` takes on one line, in points, drawn at `size` in medium weight and the trader's text size:
-/// for a column as wide as what it holds. A point more than measured, as a width rounded down would break it.
+/// for a column as wide as what it holds.
 pub(crate) fn medium_width(line: &str, size: f32) -> f32 {
+    sans_width(500, line, size)
+}
+
+/// [`medium_width`] of a line in semibold weight.
+pub(crate) fn semibold_width(line: &str, size: f32) -> f32 {
+    sans_width(600, line, size)
+}
+
+/// What a glyph of the monospaced font takes, in parts of its size: `JetBrains Mono` has every one as wide.
+const MONO_GLYPH: f32 = 0.6;
+
+/// [`medium_width`] of a figure in the monospaced font.
+pub(crate) fn mono_width(figure: &str, size: f32) -> f32 {
+    let glyphs = u16::try_from(figure.chars().count()).unwrap_or(u16::MAX);
+    f32::from(glyphs) * MONO_GLYPH * size * font_scale() + 1.0
+}
+
+fn sans_width(weight: u16, line: &str, size: f32) -> f32 {
     // Untracked: the font does not change with the colours, and what is built here must not follow them.
     let family = untracked(|| theme().font_sans.clone()).unwrap_or_else(|| SharedString::from("sans-serif"));
-    measure_text(&format!("500 {size}px {family}"), line).0 * font_scale() + 1.0
+    // A point more than measured, as a width rounded down would break the line.
+    measure_text(&format!("{weight} {size}px {family}"), line).0 * font_scale() + 1.0
 }
 
 /// The monospaced family numbers are drawn in (`font-mono` of `theme.json`).

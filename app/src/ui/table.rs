@@ -11,11 +11,11 @@ use nsh_base::{
 use nsh_core::{Checked, prelude::*};
 
 use super::{
-    chips::{Tone, chip, pnl_text},
+    chips::{Tone, chip, chip_width, pnl_text},
     icons::{Icon, icon},
     menu::{self, MenuAction},
     parts::empty_state,
-    theme as tokens,
+    theme::{self as tokens, medium_width, mono_width, semibold_width},
 };
 
 /// The texts of one table row, as shown.
@@ -91,8 +91,29 @@ enum Shape {
     Recent,
 }
 
+/// The columns of the overview's list, by their keys.
+const RECENT_COLUMNS: [&str; 7] = ["time", "symbol", "side", "lot", "net", "r", "setup"];
+
+/// What a column of the overview's list takes, in points.
+#[derive(Debug, Clone, Copy)]
+struct ColumnWidth {
+    /// With what it holds and the least padding.
+    close: f32,
+    /// With the width it has on the trades page, or more when it holds more.
+    wide: f32,
+}
+
 /// The side padding of a cell (`px-3`), both sides.
 const CELL_PADDING: f32 = 24.0;
+/// The least of it in the overview's list, in a card too narrow for more.
+const CLOSE_PADDING: f32 = 16.0;
+/// The side padding of the button a symbol is (`px-1`), both sides.
+const SYMBOL_PADDING: f32 = 8.0;
+/// The border of the table (`border`), both sides.
+const TABLE_BORDER: f32 = 2.0;
+/// The size of a cell's text (`text-sm`), and of a title, a time and a chip (`text-xs`).
+const CELL_SIZE: f32 = 14.0;
+const TITLE_SIZE: f32 = 12.0;
 /// What a glyph of a figure takes in the table's mono font (`JetBrains Mono` at 14 pt is 8.4 wide), with room.
 const FIGURE_GLYPH: f32 = 8.8;
 /// What a glyph of a title takes (12 pt, medium), with room.
@@ -109,41 +130,27 @@ fn figure_column(title: &str, figure: usize, sorting: Sortable) -> f32 {
     (CELL_PADDING + sort + widest).ceil()
 }
 
-/// The columns of a table. The figure columns start from the width their figures and titles need and
+/// All the columns there are, as the trades page shows them. The figure columns start from the width their figures and titles need and
 /// are fitted to what they show once the rows come (`auto_fit`), never narrower than that start; the
 /// room left over is shared by [`grow_share`], so that the rows reach the right edge of the card (the
 /// setup chip is cut with an ellipsis when it is narrow).
-fn columns(sorting: Sortable, shape: Shape) -> Vec<DataTableColumn> {
+fn columns(sorting: Sortable) -> Vec<DataTableColumn> {
     use DataTableAlign::{End, Start};
     use Sortable::No;
-    let lot = figure_column("Lot", 5, sorting);
-    let net = figure_column("Net", 11, sorting);
-    let r = figure_column("R", 6, sorting);
     let (closed_at, side, hold, journal) =
         (t!("ui.table.closed_at"), t!("ui.table.side"), t!("ui.table.hold"), t!("ui.table.journal"));
-    let mut list = match shape {
-        Shape::Full => vec![
-            column("select", "", SELECT_WIDTH, No, Start),
-            column("time", &closed_at, 108.0, sorting, Start),
-            column("symbol", "Symbol", 104.0, sorting, Start),
-            column("side", &side, 68.0, No, Start),
-            column("lot", "Lot", lot, sorting, End),
-            column("hold", &hold, figure_column(&hold, 8, sorting), sorting, End),
-            column("net", "Net", net, sorting, End),
-            column("r", "R", r, sorting, End),
-            column("setup", "Setup", SETUP_MIN, No, Start),
-            column("journal", &journal, 88.0, No, Start),
-        ],
-        Shape::Recent => vec![
-            column("time", &closed_at, 108.0, sorting, Start),
-            column("symbol", "Symbol", 104.0, sorting, Start),
-            column("side", &side, 68.0, No, Start),
-            column("lot", "Lot", lot, sorting, End),
-            column("net", "Net", net, sorting, End),
-            column("r", "R", r, sorting, End),
-            column("setup", "Setup", SETUP_MIN, No, Start),
-        ],
-    };
+    let mut list = vec![
+        column("select", "", SELECT_WIDTH, No, Start),
+        column("time", &closed_at, 108.0, sorting, Start),
+        column("symbol", "Symbol", 104.0, sorting, Start),
+        column("side", &side, 68.0, No, Start),
+        column("lot", "Lot", figure_column("Lot", 5, sorting), sorting, End),
+        column("hold", &hold, figure_column(&hold, 8, sorting), sorting, End),
+        column("net", "Net", figure_column("Net", 11, sorting), sorting, End),
+        column("r", "R", figure_column("R", 6, sorting), sorting, End),
+        column("setup", "Setup", SETUP_MIN, No, Start),
+        column("journal", &journal, 88.0, No, Start),
+    ];
     for column in &mut list {
         match column.key.as_ref() {
             "symbol" | "lot" | "hold" | "net" | "r" => fit_to_content(column, sorting),
@@ -151,6 +158,65 @@ fn columns(sorting: Sortable, shape: Shape) -> Vec<DataTableColumn> {
             _ => {}
         }
         column.grow = grow_share(column.key.as_ref());
+    }
+    list
+}
+
+/// The width of the widest thing a column of the overview's table holds: a cell of `rows`, or its title. The
+/// setup column asks for its title only, as its chips are cut with an ellipsis.
+fn content_width(column: &DataTableColumn, rows: &[TradeCells]) -> f32 {
+    let title = medium_width(column.title.as_deref().unwrap_or_default(), TITLE_SIZE);
+    let widest = |width_of: fn(&TradeCells) -> f32| rows.iter().map(width_of).fold(title, f32::max).ceil();
+    match column.key.as_ref() {
+        "time" => widest(|row| mono_width(&row.time, TITLE_SIZE)),
+        "symbol" => widest(|row| semibold_width(&row.symbol, CELL_SIZE) + SYMBOL_PADDING),
+        "side" => widest(|row| chip_width(&row.side)),
+        "lot" => widest(|row| mono_width(&row.lot, CELL_SIZE)),
+        "net" => widest(|row| mono_width(&row.net, CELL_SIZE)),
+        "r" => widest(|row| mono_width(&row.r, CELL_SIZE)),
+        _ => title.ceil(),
+    }
+}
+
+/// The columns of the overview's table over `rows`, in a card that leaves them `room` points (`None` before
+/// the first layout). They start from the widths of [`columns`], or more where a row holds more. A card too
+/// narrow for that, as in the window the app opens with, takes from each by the same share what it has beyond
+/// its content and up to a third of its padding, so that none runs out of the card; the setup column keeps its
+/// chips as wide as they were while the others can give way.
+fn recent_columns(rows: &[TradeCells], room: Option<f32>) -> Vec<DataTableColumn> {
+    let mut list = columns(Sortable::No);
+    list.retain(|column| RECENT_COLUMNS.contains(&column.key.as_ref()));
+    let widths: Vec<ColumnWidth> = list
+        .iter()
+        .map(|column| {
+            let (given, content) = (column.width.map_or(0.0, |width| width.0), content_width(column, rows));
+            if column.key.as_ref() == "setup" {
+                ColumnWidth { close: given - CELL_PADDING + CLOSE_PADDING, wide: given }
+            } else {
+                ColumnWidth { close: content + CLOSE_PADDING, wide: given.max(content + CELL_PADDING) }
+            }
+        })
+        .collect();
+    let close: f32 = widths.iter().map(|width| width.close).sum();
+    let wide: f32 = widths.iter().map(|width| width.wide).sum();
+    let share = room.map_or(1.0, |room| ((room - close) / (wide - close)).clamp(0.0, 1.0));
+    let padding = CLOSE_PADDING + (CELL_PADDING - CLOSE_PADDING) * share;
+    let mut left = room.unwrap_or(wide);
+    for (column, width) in list.iter_mut().zip(widths) {
+        let mut given = (width.close + (width.wide - width.close) * share).floor();
+        // The last column: narrower than its share only when the others hold more than the card has room for.
+        if column.key.as_ref() == "setup" {
+            given = given.min(left).max(content_width(column, rows) + CLOSE_PADDING);
+        }
+        left -= given;
+        column.width = Some(px(given));
+        column.min_width = column.width;
+        // Its width follows its rows by itself.
+        column.auto_fit = false;
+        // Tenths of a point, rounded down: a cell never loses more to its padding than it was given for it.
+        let side = SharedString::from(format!("px-[{:.1}px]", (padding * 5.0).floor() / 10.0));
+        column.cell_class = Some(side.clone());
+        column.header_class = Some(side);
     }
     list
 }
@@ -353,12 +419,25 @@ fn build(
         Some(Sorting { current, change }) => (Some(current), Some(change), Sortable::Yes),
         None => (None, None, Sortable::No),
     };
-    view().flex_1().min_w(px(0.0)).child(
+    // The room of the columns: that of the table inside its border.
+    let room = signal(None::<f32>);
+    let columns = computed(move || match shape {
+        Shape::Full => columns(sortable),
+        Shape::Recent => recent_columns(&rows(), room.get()),
+    });
+    let measure = move |bounds: &Bounds<Points>| {
+        let width = bounds.size.width.0 - TABLE_BORDER;
+        // Hidden, it has no width, which is no reason to lay the columns out again.
+        if width > 0.0 {
+            room.set(Some(width));
+        }
+    };
+    view().flex_1().min_w(px(0.0)).on_layout(measure).child(
         data_table()
             .flex_1()
             .component_ref(&table)
             .accessibility_label(t!("ui.table.label"))
-            .columns(columns(sortable, shape))
+            .columns(move || columns.get())
             .data(move || rows_of(&rows()))
             .row_height(px(ROW_HEIGHT))
             .header_height(px(HEADER_HEIGHT))
@@ -420,4 +499,47 @@ fn build(
             .render_cell(move |c: &DataTableCell| cell(c, sortable, on_open))
             .empty(empty_state(move || empty().0, move || empty().1)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{Lang, with_text};
+
+    /// The room of the columns in the default window, and from a small laptop's on.
+    const DEFAULT_ROOM: f32 = 578.0;
+    const LAPTOP_ROOM: f32 = 642.0;
+
+    fn row(symbol: &str, lot: &str, net: &str, r: &str) -> TradeCells {
+        TradeCells {
+            time: "20/11 22:44".into(),
+            symbol: symbol.into(),
+            side: "Sell".into(),
+            lot: lot.into(),
+            net: net.into(),
+            r: r.into(),
+            setup: "London breakout".into(),
+            ..TradeCells::default()
+        }
+    }
+
+    fn widths(row: TradeCells, room: f32) -> Vec<f32> {
+        with_text(Lang::Vi, move || {
+            recent_columns(&[row], Some(room)).iter().map(|column| column.width.map_or(0.0, |width| width.0)).collect()
+        })
+    }
+
+    #[test]
+    fn ordinary_trades_keep_the_widths_of_the_design_where_the_card_has_room() {
+        let given = widths(row("XAUUSD", "0.50", "+$1,135.00", "+2.1R"), LAPTOP_ROOM);
+        assert_eq!(given, [108.0, 104.0, 68.0, 68.0, 121.0, 77.0, 96.0]);
+    }
+
+    #[test]
+    fn the_columns_never_ask_for_more_than_the_card_of_the_default_window_has() {
+        for (lot, net, r) in [("0.50", "+$1,135.00", "+2.1R"), ("100.00", "\u{2212}$399,703.50", "\u{2212}12.5R")] {
+            let given = widths(row("XAUUSDm", lot, net, r), DEFAULT_ROOM);
+            assert!(given.iter().sum::<f32>() <= DEFAULT_ROOM, "{net}: {given:?}");
+        }
+    }
 }

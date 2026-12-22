@@ -171,6 +171,16 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   the chip stood above it with the name pushed in by the button's padding. The user reported both.
 - **Check:** `the_standout_trades_of_a_review_stand_clear_of_the_columns_beside_them` (`app/tests/form_layout.rs`).
 
+### 1.25 A `data_table` in a card gets columns that fit the card's room
+- **Rule:** a table with few rows in a card takes its widths from what the rows hold and from the room `on_layout` reports
+  (`recent_columns` in `ui/table.rs`), not from fixed widths or `auto_fit`. A figure's width is its glyphs in `JetBrains Mono`
+  (`theme::mono_width`), a symbol's is measured in its own weight (`theme::semibold_width`).
+- **Why:** NSH's table only shares out room that is left; columns that ask for more than the card has run out of it. "Lệnh gần đây" asked
+  for 642 points and had 578 in the default window, so Setup read "Setu". `auto_fit` measures in the table's own font (`system-ui`), not
+  the cells', and only once: `XAUUSDm` read "XAUUS…" and a lot of `100.00` "100.…" at 1366 too, on the real app only.
+- **Check:** `the_recent_trades_of_the_overview_show_every_column_and_every_figure_whole` (`app/tests/layout_in_both_languages.rs`); on the
+  real app, trades of six figures with a suffixed symbol at 1280.
+
 ## 2. Typing lost when data is read again
 
 - **Rule:**
