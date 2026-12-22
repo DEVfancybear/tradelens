@@ -139,9 +139,11 @@ fn the_figures_of_the_symbol_table_are_whole_apart_and_under_their_titles_in_a_w
         let gap = pair[1].bounds.origin.x.0 - pair[0].bounds.right().0;
         assert!(gap >= 12.0, "figures stand {gap} points apart: {:?} and {:?}", pair[0].bounds, pair[1].bounds);
     }
-    // The name takes what the figures leave: it ends before them and is not cut either.
+    // The name ends before the figures and is not cut either; the room that is left stands between them.
     assert!(name.bounds.right().0 <= row[0].bounds.origin.x.0, "the name is left of the figures");
-    assert!(name.bounds.size.width.0 > 200.0, "the name column takes the room that is left: {:?}", name.bounds);
+    assert!(assert_whole(&nodes, &["EURUSD"]) > 0, "the name is on screen");
+    let apart = row[0].bounds.origin.x.0 - name.bounds.origin.x.0;
+    assert!(apart > 200.0, "the figures stand at the right of the card, {apart} points from where the name starts");
     // Each title ends where its figures end.
     for (title, figure) in ["Lệnh", "Win", "Tổng R", "PF", "R TB"].into_iter().zip(&row) {
         // The title of the table above the figure (the sidebar has a "Lệnh" too, and the side card titles).

@@ -5,9 +5,11 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use nsh_core::{ApproxTextEngine, TextEngine};
+use nsh_core::{ApproxTextEngine, Bounds, Points, TextEngine};
 use nsh_testing::{Headless, LayoutNode};
-use tradelens_core::{Deal, DealBatch, DealEntry, DealKind, Gaps, model::AccountInfo, time::parse_mt5_time};
+use tradelens_core::{
+    Deal, DealBatch, DealEntry, DealKind, Gaps, JournalEntry, TradeKey, model::AccountInfo, time::parse_mt5_time,
+};
 
 #[expect(dead_code, reason = "this file waits on the screen only, never on a background write")]
 mod support;
@@ -33,6 +35,26 @@ struct Words {
     open_trade: &'static str,
     /// How the hint beside the exit reason starts.
     hint: &'static str,
+    /// A page and the titles of the first card of its main column and of its side column.
+    overview: Beside,
+    sync: Beside,
+    analytics: &'static str,
+    /// The switch that puts every trade in the analysis, and what the page's title says once they are.
+    all_time: &'static str,
+    analysed: &'static str,
+    /// The tabs of the analysis that have side cards.
+    tabs: [Beside; 5],
+}
+
+/// What is pressed (a row of the sidebar, a tab), and two cards that stand beside each other after it.
+struct Beside {
+    open: &'static str,
+    main: &'static str,
+    side: &'static str,
+}
+
+const fn beside(open: &'static str, main: &'static str, side: &'static str) -> Beside {
+    Beside { open, main, side }
 }
 
 const LANGUAGES: [Words; 2] = [
@@ -44,6 +66,18 @@ const LANGUAGES: [Words; 2] = [
         trades: "Lệnh",
         open_trade: "Mở nhật ký lệnh EURUSD",
         hint: "Gợi ý từ deal đóng: ",
+        overview: beside("Tổng quan", "Balance & drawdown", "Kỷ luật hôm nay"),
+        sync: beside("Đăng nhập & sync", "Đồng bộ", "Thiết bị dùng chung dữ liệu"),
+        analytics: "Phân tích",
+        all_time: "Khoảng thời gian: Tất cả",
+        analysed: "Toàn bộ lịch sử · 6 lệnh đã đóng",
+        tabs: [
+            beside("Tổng hợp", "Giờ vào lệnh × thứ", "Theo phiên"),
+            beside("Symbol", "Theo symbol", "Buy so với Sell"),
+            beside("Thời gian", "Giờ vào lệnh × thứ", "Theo phiên"),
+            beside("Setup & tag", "Theo setup", "Theo tag"),
+            beside("Lỗi & cảm xúc", "Chi phí của lỗi", "Theo cảm xúc trước lệnh"),
+        ],
     },
     Words {
         code: "en",
@@ -53,6 +87,18 @@ const LANGUAGES: [Words; 2] = [
         trades: "Trades",
         open_trade: "Open the journal of trade EURUSD",
         hint: "Suggested by the closing deal: ",
+        overview: beside("Overview", "Balance & drawdown", "Today’s discipline"),
+        sync: beside("Sign-in & sync", "Sync", "Devices sharing the data"),
+        analytics: "Analytics",
+        all_time: "Time range: All",
+        analysed: "All history · 6 trades closed",
+        tabs: [
+            beside("Summary", "Entry hour × weekday", "By session"),
+            beside("Symbol", "By symbol", "Buy vs Sell"),
+            beside("Time", "Entry hour × weekday", "By session"),
+            beside("Setup & tag", "By setup", "By tag"),
+            beside("Mistakes & emotions", "Cost of mistakes", "By emotion before the trade"),
+        ],
     },
 ];
 
@@ -196,6 +242,181 @@ fn the_exit_a_deal_suggests_stays_in_the_card_of_the_journal() {
                 hint.bounds.right().0,
                 row.bounds.right().0
             );
+        }
+    }
+}
+
+/// The windows the traders have: the default one, two laptops' and a wide one.
+const WIDTHS: [f32; 4] = [1280.0, 1366.0, 1440.0, 1536.0];
+
+/// What the analysis has a line for: a trade in each session of the day, journalled with a mistake, a feeling,
+/// a tag and a setup. The amounts have five figures and the trades an R, so that the tables have little room to
+/// spare. The hours are the server's, which keeps UTC; whatever the zone of the machine, the first and the last
+/// are far enough apart for the grid of the hours to show the whole day, or nearly.
+fn with_an_analysis(words: &Words) -> Fixture {
+    let fixture = Fixture::new();
+    let hours = ["00", "05", "08", "13", "17", "22"];
+    let deals = (2_i64..)
+        .zip(hours)
+        .flat_map(|(day, hour)| {
+            let at = |minute: &str| format!("2026.11.{day:02} {hour}:{minute}:00");
+            let profit = if day % 2 == 0 { 11_350.0 } else { -4_125.0 };
+            [
+                Deal { risk: Some(5_000.0), ..deal(day * 10, day, &at("00"), DealEntry::In, 0.0) },
+                deal(day * 10 + 1, day, &at("45"), DealEntry::Out, profit),
+            ]
+        })
+        .collect();
+    let account = AccountInfo {
+        login: "52012345".into(),
+        server: "Demo".into(),
+        currency: "USD".into(),
+        balance: Some(10_000.0),
+        server_offset_min: Some(0),
+        ..AccountInfo::default()
+    };
+    let mut db = fixture.db();
+    db.set_setting("language", words.code).expect("the language is chosen");
+    db.upsert_batch(&DealBatch { account, deals, positions: Vec::new() }, "test").expect("the batch is stored");
+    let account_id = db.accounts().expect("accounts read").first().expect("the account").id;
+    for position_id in 2..=7 {
+        let entry = JournalEntry {
+            setup: "London breakout".into(),
+            tags: vec!["trend_h4".into()],
+            mistakes: vec!["no_close_confirm".into()],
+            emotion_before: "confident".into(),
+            ..JournalEntry::default()
+        };
+        db.save_journal(&TradeKey { account_id, position_id, segment: 0 }, &entry).expect("the journal is stored");
+    }
+    drop(db);
+    fixture
+}
+
+/// Whether all of a text is on screen: laid out again in its width without its limit of lines, it is no taller.
+fn is_whole(node: &LayoutNode) -> bool {
+    let shown = node.text.as_ref().expect("a text view");
+    let mut free = (*shown.text).clone();
+    free.max_lines = 0;
+    let engine = ApproxTextEngine;
+    let size = shown.content.size;
+    // Half a point for the rounding of the box to the grid.
+    let width = Points(size.width.0 + 0.5);
+    engine.measure(&engine.prepare(&free), Some(width)).height.0 <= size.height.0 + 0.5
+}
+
+/// The card with the title `title`: the box of the title's column.
+fn card_of<'a>(nodes: &'a [LayoutNode], title: &str, on: &str) -> &'a LayoutNode {
+    let titles: Vec<_> = nodes
+        .iter()
+        .filter(|n| n.bounds.origin.x.0 > 250.0)
+        .filter(|n| n.text.as_ref().is_some_and(|t| t.text.text == title))
+        .collect();
+    let [found] = titles.as_slice() else { panic!("{on}: one card is called {title:?}: {titles:?}") };
+    let mut card = *found;
+    // Out of the title and the row it shares with a link, up to the box that has the card's padding around it.
+    while card.bounds.origin.x.0 > found.bounds.origin.x.0 - 20.0 {
+        card = nodes.iter().find(|n| n.id == card.parent).unwrap_or_else(|| panic!("{on}: {title:?} is in a card"));
+    }
+    card
+}
+
+/// Checks that the side cards of `page` start beside its main ones, inside the page, and gives the boxes of both.
+fn assert_beside(nodes: &[LayoutNode], page: &Beside, width: f32, on: &str) -> [Bounds<Points>; 2] {
+    let (main, side) = (card_of(nodes, page.main, on).bounds, card_of(nodes, page.side, on).bounds);
+    assert!(
+        side.origin.x.0 >= main.right().0 + 20.0 && (side.origin.y.0 - main.origin.y.0).abs() < 1.0,
+        "{on}: {:?} is at {side:?}, not beside {:?} at {main:?}",
+        page.side,
+        page.main
+    );
+    assert!(side.right().0 <= width - 31.5, "{on}: the side cards end inside the page: {side:?}");
+    [main, side]
+}
+
+/// The room two digits of the size of the hours over the grid need: Inter's take 15.3 points, those of the test's
+/// engine 13.2, so a label that is whole here may be cut on the trader's screen.
+const TWO_DIGITS: f32 = 16.0;
+
+/// Checks that the hours over the grid of the entry hours have room for their two digits. The grid shows 7 to 23
+/// at least, so 14 of them have two.
+fn assert_hours_fit(nodes: &[LayoutNode], main: &LayoutNode, on: &str) {
+    let of_two_digits = |n: &&LayoutNode| {
+        let said = n.text.as_ref().map_or("", |t| t.text.text.as_str());
+        said.len() == 2 && said.parse::<u32>().is_ok() && n.bounds.right().0 <= main.bounds.right().0
+    };
+    let first_row = nodes.iter().filter(of_two_digits).map(|n| n.bounds.origin.y.0).fold(f32::INFINITY, f32::min);
+    let hours: Vec<_> =
+        nodes.iter().filter(of_two_digits).filter(|n| (n.bounds.origin.y.0 - first_row).abs() < 1.0).collect();
+    assert_eq!(
+        hours.len(),
+        14,
+        "{on}: the hours over the grid: {:?}",
+        hours.iter().map(|n| n.bounds).collect::<Vec<_>>()
+    );
+    for hour in hours {
+        assert!(hour.bounds.size.width.0 >= TWO_DIGITS, "{on}: no room for two digits in {:?}", hour.bounds);
+    }
+}
+
+/// Checks that every written text from the cards `main` and `side` down is whole and ends in its card.
+fn assert_texts_whole(nodes: &[LayoutNode], [main, side]: [Bounds<Points>; 2], on: &str) {
+    let written = |n: &&LayoutNode| n.text.as_ref().is_some_and(|t| !t.text.text.is_empty());
+    let texts = nodes.iter().filter(written).filter(|n| n.bounds.origin.y.0 >= main.origin.y.0);
+    for node in texts.filter(|n| n.bounds.origin.x.0 >= main.origin.x.0) {
+        let said = node.text.as_ref().map(|t| t.text.text.as_str());
+        let end = if node.bounds.origin.x.0 < side.origin.x.0 { main.right().0 } else { side.right().0 };
+        // The card's padding, less what the box of a chart's last label (not its centred text) takes of it.
+        assert!(node.bounds.right().0 <= end - 18.0, "{on}: {said:?} at {:?} runs past its card's {end}", node.bounds);
+        assert!(is_whole(node), "{on}: {said:?} is cut in {:?}", node.bounds);
+    }
+}
+
+#[test]
+fn the_side_cards_of_the_analysis_stand_beside_the_main_ones_in_every_tab() {
+    let _turn = take_turn();
+    for words in &LANGUAGES {
+        let fixture = with_an_analysis(words);
+        for width in WIDTHS {
+            let mut app = fixture.start(width, 1400.0, |_| {});
+            open(&mut app, words.analytics);
+            app.press(&format!("role:button[{}]", words.all_time)).expect("every trade");
+            // The titles of the cards stand there before their figures do.
+            app.wait_for_within(words.analysed, WAIT).unwrap_or_else(|e| panic!("{} at {width}: {e}", words.code));
+            for tab in &words.tabs {
+                let on = format!("{} at {width}, {:?}", words.code, tab.open);
+                app.press(&format!("label:{}: {}", words.analytics, tab.open)).unwrap_or_else(|e| panic!("{on}: {e}"));
+                app.wait_for_within(tab.side, WAIT).unwrap_or_else(|e| panic!("{on}: {e}"));
+                let nodes = app.screen().layout_nodes();
+                let cards = assert_beside(&nodes, tab, width, &on);
+                assert_texts_whole(&nodes, cards, &on);
+                if tab.main == words.tabs[0].main {
+                    assert_hours_fit(&nodes, card_of(&nodes, tab.main, &on), &on);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_side_cards_of_the_overview_and_of_the_sync_stand_beside_the_main_ones() {
+    let _turn = take_turn();
+    for words in &LANGUAGES {
+        let fixture = with_an_analysis(words);
+        for width in WIDTHS {
+            let mut app = fixture.start(width, 1400.0, |_| {});
+            let mut cards_of = |page: &Beside| {
+                let on = format!("{} at {width}, {:?}", words.code, page.open);
+                open(&mut app, page.open);
+                app.wait_for_within(page.side, WAIT).unwrap_or_else(|e| panic!("{on}: {e}"));
+                let nodes = app.screen().layout_nodes();
+                let cards = assert_beside(&nodes, page, width, &on);
+                (nodes, cards, on)
+            };
+            let (nodes, cards, on) = cards_of(&words.sync);
+            assert_texts_whole(&nodes, cards, &on);
+            // The table of the overview's recent trades scrolls sideways in a narrow window: its texts are not held to this.
+            cards_of(&words.overview);
         }
     }
 }

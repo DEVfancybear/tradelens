@@ -143,11 +143,17 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Check:** `the_side_cards_stand_beside_the_main_ones_in_the_default_window` (`app/tests/form_layout.rs`), which also refuses a text
   that ends past its card.
 
-- **Also:** the main column takes `.flex_1().min_w(..)` and the side one a fixed `.w(..)`. Columns that start from the size of what they
-  hold (`ui::layout::columns`) wrap when a text in them gets longer, so where the side cards stand depends on the language. Why: "1/1 lệnh
-  thắng" in the seven cells of a week pushed the side cards of Lịch P/L under the calendar at 1440 in Vietnamese, while "1/1 won" left
-  them beside it. Check: `app/tests/layout_in_both_languages.rs` measures both languages at four widths; add a page there when a text of
-  one language moved something. After narrowing a side column, look at its longest row too (`XAUUSD` became `XAUU…`).
+- **Also:** a column starts from a width of its own, never from the size of what it holds: `ui::layout::columns` (short cards beside the
+  main ones) or `columns_beside_table` (a breakdown table beside them), or `.flex_1().min_w(..)` with a side one of a fixed `.w(..)`. An
+  item with `flex_grow` and `min_w` alone has no basis: the line breaks by the longest text inside, so where the side cards stand depends
+  on the language. Why: "1/1 lệnh thắng" in the seven cells of a week pushed the side cards of Lịch P/L under the calendar at 1440 in
+  Vietnamese, while "1/1 won" left them beside it; Phân tích had them beside at 1536 in Vietnamese and under in English, and Đăng nhập &
+  sync under at every width. Check: `app/tests/layout_in_both_languages.rs` measures both languages at four widths; add a page there when
+  a text of one language moved something. After narrowing a side column, look at its longest row too (`XAUUSD` became `XAUU…`).
+- **Also:** after narrowing a main column, look at each row that ends in a link or a button, and at the page with the range "Tất cả".
+  Why: "View trades" ran out of its card until the text beside it took `.flex_1().min_w(px(0.0))`, and the hours of a whole day over the
+  heatmap read "2…" on the real app, while the headless engine, whose digits are narrower than Inter's, found them whole. Check: a test of
+  such a label asks for the room the real font needs (`assert_hours_fit`), not only for a text that is whole.
 
 ### 1.23 A drop-down list measures its own titles
 - **Rule:** the width of a `select`'s list comes from `width_of_titles` (`ui/controls.rs`), which measures the titles with

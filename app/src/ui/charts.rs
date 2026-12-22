@@ -249,6 +249,8 @@ pub(crate) struct HeatGrid {
 
 const HEAT_CELL_HEIGHT: f32 = 24.0;
 const HEAT_LABEL_WIDTH: f32 = 32.0;
+/// Between the cells of a row, and between the rows.
+const HEAT_GAP: f32 = 4.0;
 /// The weakest and the strongest opacity of a heat cell, so a small value still shows.
 const HEAT_FLOOR: f32 = 0.18;
 const HEAT_CEILING: f32 = 0.85;
@@ -281,14 +283,18 @@ pub(crate) fn heatmap(
                 return empty_state(t!("ui.charts.no_data"), t!("ui.charts.longer_range")).into_element();
             }
             let peak = grid.cells.iter().flatten().flatten().map(|c| c.value.abs()).fold(0.0, f64::max);
-            let header = view().flex_row().gap_1().child(view().w(px(HEAT_LABEL_WIDTH))).children(
+            let header = view().flex_row().gap(px(HEAT_GAP)).child(view().w(px(HEAT_LABEL_WIDTH))).children(
                 grid.column_labels.iter().map(|name| {
+                    // Over its cell and half the gap at each side: the cells of a whole day are narrower than
+                    // two digits in the default window.
                     text(name.clone())
                         .flex_1()
                         .min_w(px(0.0))
+                        .mx(px(-HEAT_GAP / 2.0))
                         .text_xs()
                         .text_center()
                         .number_of_lines(1)
+                        .shrink_to_fit(FIGURE_MIN_SCALE)
                         .text_color(move || theme().muted_foreground)
                 }),
             );
@@ -296,7 +302,7 @@ pub(crate) fn heatmap(
                 view()
                     .flex_row()
                     .items_center()
-                    .gap_1()
+                    .gap(px(HEAT_GAP))
                     .child(
                         text(name.clone())
                             .w(px(HEAT_LABEL_WIDTH))
@@ -336,7 +342,7 @@ pub(crate) fn heatmap(
                             .into_element()
                     }))
             });
-            view().gap_1().child(header).children(body).into_element()
+            view().gap(px(HEAT_GAP)).child(header).children(body).into_element()
         })
     })
 }
