@@ -339,7 +339,6 @@ pub(crate) fn mini_month(
                         .flex_1()
                         .min_w(px(0.0))
                         .h(px(COMPACT_HEIGHT))
-                        .items_center()
                         .justify_center()
                         .rounded(px(6.0))
                         .border_1()
@@ -348,7 +347,10 @@ pub(crate) fn mini_month(
                         .hover(|s| s.border_color(move || theme().ring))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
                         .child(
+                            // As wide as the cell, not as its text: a figure of six digits shrinks into it.
                             text(label)
+                                .px(px(2.0))
+                                .text_center()
                                 .text_xs()
                                 .font_family(tokens::mono)
                                 .tabular_nums()

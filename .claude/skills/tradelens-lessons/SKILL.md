@@ -101,6 +101,7 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Check:** on the real app, narrow the window to about 1370 px wide (tiles about 160 px) and read the negative figures of Tổng quan: whole, slightly smaller.
 - **Also:** this holds for every one-line figure, not only the tiles: write a money or R figure with `chips::pnl_text` / `chips::figure_text` (both shrink), or add the clamp yourself. Why: a $399,703.50 day showed `+` alone in its Lịch cell, in the week's total and in the day's trade list, on a machine whose cells were a little narrower; the tiles had been fixed, the calendar's figures had not. Check: `rg -n -A3 'tabular_nums\(\)' app/src | rg -B3 'number_of_lines\(1\)'` and each hit has `shrink_to_fit` (or is a short figure such as a lot or a time); then a day of six figures on the real app.
 - **Also:** the clamp needs a width to shrink to. A figure placed with `items_end()` in a fixed-width column (the day's trade list in Lịch, the Net column of `breakdown`) is sized to its content, so the text got only its first piece and `shrink_to_fit` kept the sign, smaller. Let the figure span its column and align it with `.text_right()`. Check: the day's trade list of a $399,703.50 day on the real app reads `+$399,703.50`.
+- **Also:** the same goes for a figure centred by its box (`items_center()`): drop the `items_center()`, so that the text spans the box, and centre it with `.text_center()`. Why: `+399,704` ran over both borders of its day in the small month of Tổng quan, with `shrink_to_fit` set and doing nothing. Check: `a_day_of_six_figures_stays_in_its_cell_of_the_small_month` (`app/tests/layout_in_both_languages.rs`), which asks for the width a glyph really takes (7.2 points at 12 pt): the harness's own is narrower, and there the figure fitted.
 
 ### 1.15 NSH items do not shrink: say `flex_shrink(1.0)` where `min_w(0)` should take effect
 - **Rule:** NSH's default `flex_shrink` is 0 (as React Native's), unlike CSS. An item meant to narrow below its content (a chip, a text that ends in an ellipsis) needs `.flex_shrink(1.0)` as well as `.min_w(px(0.0))`, on the frame and on the text inside. A first column of a `mini_table` that holds a press target gets a minimum width (`Column::width`), never `min_w(0)` with `flex_1`. Set it on that table only, and size the other columns to what they hold, so the table still fits beside the form at the design's width: a minimum for every table pushed Playbook's "Hạng setup" out of its card and the Lệnh bỏ lỡ form under the tables at 1440 px.
@@ -171,15 +172,18 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   the chip stood above it with the name pushed in by the button's padding. The user reported both.
 - **Check:** `the_standout_trades_of_a_review_stand_clear_of_the_columns_beside_them` (`app/tests/form_layout.rs`).
 
-### 1.25 A `data_table` in a card gets columns that fit the card's room
-- **Rule:** a table with few rows in a card takes its widths from what the rows hold and from the room `on_layout` reports
-  (`recent_columns` in `ui/table.rs`), not from fixed widths or `auto_fit`. A figure's width is its glyphs in `JetBrains Mono`
+### 1.25 A `data_table` gets columns that fit what they hold and the table's room
+- **Rule:** a table takes its widths from what the rows hold and from the room `on_layout` reports (`fitted` in `ui/table.rs`, used
+  by the overview's list and the trades page), not from fixed widths or `auto_fit`. A figure's width is its glyphs in `JetBrains Mono`
   (`theme::mono_width`), a symbol's is measured in its own weight (`theme::semibold_width`).
 - **Why:** NSH's table only shares out room that is left; columns that ask for more than the card has run out of it. "Lệnh gần đây" asked
   for 642 points and had 578 in the default window, so Setup read "Setu". `auto_fit` measures in the table's own font (`system-ui`), not
-  the cells', and only once: `XAUUSDm` read "XAUUS…" and a lot of `100.00` "100.…" at 1366 too, on the real app only.
-- **Check:** `the_recent_trades_of_the_overview_show_every_column_and_every_figure_whole` (`app/tests/layout_in_both_languages.rs`); on the
-  real app, trades of six figures with a suffixed symbol at 1280.
+  the cells', and only once: `XAUUSDm` read "XAUUS…" and a lot of `100.00` "100.…" at 1366 too, on the real app only. The trades page
+  kept `auto_fit` and did the same: a lot of `100.00` was cut, and `+$399,703.50` was drawn smaller than the amounts around it.
+  Widening Lot and Net alone is not enough: "Thời gian giữ" leaves the ten columns next to no room to spare at 1280 in Vietnamese.
+- **Check:** `the_recent_trades_of_the_overview_show_every_column_and_every_figure_whole` and
+  `the_trades_page_shows_every_column_and_every_large_figure_whole` (`app/tests/layout_in_both_languages.rs`); on the real app,
+  trades of six figures with a suffixed symbol at 1280.
 
 ## 2. Typing lost when data is read again
 

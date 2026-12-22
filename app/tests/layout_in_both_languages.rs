@@ -29,6 +29,8 @@ struct Words {
     calendar: &'static str,
     /// The title of the calendar's month and of the card of its totals.
     month: &'static str,
+    /// The title of the overview's card with the small month.
+    small_month: &'static str,
     /// The line of a day whose only trade won.
     won: &'static str,
     trades: &'static str,
@@ -45,6 +47,10 @@ struct Words {
     /// The card of the latest trades on the overview, and the titles of its table.
     recent: &'static str,
     recent_titles: [&'static str; 7],
+    /// The titles of the table of the trades page.
+    trades_titles: [&'static str; 9],
+    /// What the journal column, the last of that table, says of a trade the trader wrote about.
+    journaled: &'static str,
     /// The tabs of the analysis that have side cards.
     tabs: [Beside; 5],
 }
@@ -65,6 +71,7 @@ const LANGUAGES: [Words; 2] = [
         code: "vi",
         calendar: "Lịch P/L",
         month: "Tháng 11, 2026",
+        small_month: "Tháng 11/2026",
         won: "1/1 thắng",
         trades: "Lệnh",
         open_trade: "Mở nhật ký lệnh EURUSD",
@@ -76,6 +83,8 @@ const LANGUAGES: [Words; 2] = [
         analysed: "Toàn bộ lịch sử · 6 lệnh đã đóng",
         recent: "Lệnh gần đây",
         recent_titles: ["Đóng lúc", "Symbol", "Chiều", "Lot", "Net", "R", "Setup"],
+        trades_titles: ["Đóng lúc", "Symbol", "Chiều", "Lot", "Thời gian giữ", "Net", "R", "Setup", "Nhật ký"],
+        journaled: "Đã ghi",
         tabs: [
             beside("Tổng hợp", "Giờ vào lệnh × thứ", "Theo phiên"),
             beside("Symbol", "Theo symbol", "Buy so với Sell"),
@@ -88,6 +97,7 @@ const LANGUAGES: [Words; 2] = [
         code: "en",
         calendar: "P/L calendar",
         month: "November 2026",
+        small_month: "November 2026",
         won: "1/1 won",
         trades: "Trades",
         open_trade: "Open the journal of trade EURUSD",
@@ -99,6 +109,8 @@ const LANGUAGES: [Words; 2] = [
         analysed: "All history · 6 trades closed",
         recent: "Recent trades",
         recent_titles: ["Closed at", "Symbol", "Side", "Lot", "Net", "R", "Setup"],
+        trades_titles: ["Closed at", "Symbol", "Side", "Lot", "Hold time", "Net", "R", "Setup", "Journal"],
+        journaled: "Done",
         tabs: [
             beside("Summary", "Entry hour × weekday", "By session"),
             beside("Symbol", "By symbol", "Buy vs Sell"),
@@ -434,16 +446,22 @@ const FIGURE_GLYPH: f32 = 8.4;
 /// The least of a setup's name the overview's table shows: `London…`, less a glyph for the engine's rounding.
 const SETUP_LEAST: f32 = 40.0;
 
-/// The latest trades a trader of large volumes has: a symbol with a broker's suffix, amounts of six figures
-/// and a long R, a setup whose name no column of the overview holds whole.
+/// The latest trades a trader of large volumes has: a hundred lots in one, a symbol with a broker's suffix,
+/// amounts of six figures and a long R, a setup whose name no column of the overview holds whole.
 fn with_large_trades(words: &Words) -> Fixture {
     let fixture = Fixture::new();
-    let results = [(399_703.5, 31_976.0), (-118_250.0, 118_250.0), (412.5, 200.0), (-250_000.0, 20_000.0), (0.0, 50.0)];
+    let results = [
+        (100.0, 399_703.5, 31_976.0),
+        (12.5, -118_250.0, 118_250.0),
+        (12.5, 412.5, 200.0),
+        (12.5, -250_000.0, 20_000.0),
+        (12.5, 0.0, 50.0),
+    ];
     let deals = (2_i64..)
         .zip(results)
-        .flat_map(|(day, (profit, risk))| {
+        .flat_map(|(day, (volume, profit, risk))| {
             let at = |time: &str| format!("2026.11.{day:02} {time}");
-            let traded = |deal: Deal| Deal { symbol: "XAUUSDm".into(), volume: 12.5, ..deal };
+            let traded = |deal: Deal| Deal { symbol: "XAUUSDm".into(), volume, ..deal };
             [
                 traded(Deal { risk: Some(risk), ..deal(day * 10, day, &at("08:00:00"), DealEntry::In, 0.0) }),
                 traded(deal(day * 10 + 1, day, &at("09:00:00"), DealEntry::Out, profit)),
@@ -514,6 +532,104 @@ fn the_recent_trades_of_the_overview_show_every_column_and_every_figure_whole() 
             }
             let setups = all("London breakout");
             assert!(setups.iter().all(|w| *w >= SETUP_LEAST), "{on}: a setup has {setups:?} points");
+        }
+    }
+}
+
+/// The points `figure` takes in the monospaced font, of which a glyph takes `glyph`.
+fn figure_width(figure: &str, glyph: f32) -> f32 {
+    f32::from(u8::try_from(figure.chars().count()).expect("a short figure")) * glyph
+}
+
+/// The views whose whole text is `text`, right of the sidebar and from `top` down.
+fn saying<'a>(nodes: &'a [LayoutNode], text: &str, top: f32) -> Vec<&'a LayoutNode> {
+    starting(nodes, text)
+        .into_iter()
+        .filter(|n| n.bounds.origin.y.0 >= top && n.text.as_ref().is_some_and(|t| t.text.text == text))
+        .collect()
+}
+
+/// The width the text of `node` was laid out in, less the padding that puts a figure under its title.
+fn given(node: &LayoutNode) -> f32 {
+    node.text.as_ref().expect("a text view").content.size.width.0
+}
+
+#[test]
+fn the_trades_page_shows_every_column_and_every_large_figure_whole() {
+    let _turn = take_turn();
+    for words in &LANGUAGES {
+        let fixture = with_large_trades(words);
+        for width in WIDTHS {
+            let on = format!("{} at {width}", words.code);
+            let mut app = fixture.start(width, 1000.0, |_| {});
+            open(&mut app, words.trades);
+            app.wait_for_within("text:London breakout", WAIT).unwrap_or_else(|e| panic!("{on}: {e}"));
+            let nodes = app.screen().layout_nodes();
+            // From the titles of the table down: the filters over it have some of the same names.
+            let hold = starting(&nodes, words.trades_titles[4]);
+            let top =
+                hold.first().unwrap_or_else(|| panic!("{on}: the title of the hold time")).bounds.origin.y.0 - 1.0;
+            for title in words.trades_titles {
+                let found = saying(&nodes, title, top);
+                let shown = found.first().unwrap_or_else(|| panic!("{on}: the title {title:?}"));
+                assert!(room(shown) >= 1.0, "{on}: the title {title:?} is cut: {}", room(shown));
+            }
+            for figure in ["100.00", "12.50", "+$399,703.50", "\u{2212}$118,250.00", "+12.5R", "\u{2212}12.5R"] {
+                let (needed, found) = (figure_width(figure, FIGURE_GLYPH), saying(&nodes, figure, top));
+                assert!(!found.is_empty(), "{on}: {figure:?} is in the table");
+                for node in found {
+                    assert!(given(node) >= needed, "{on}: {figure:?} needs {needed} points, has {}", given(node));
+                }
+            }
+            for symbol in saying(&nodes, "XAUUSDm", top) {
+                assert!(room(symbol) >= 1.0, "{on}: a symbol is cut: {}", room(symbol));
+            }
+            // The last column ends inside the page: nothing is left to scroll to.
+            let journaled = saying(&nodes, words.journaled, top);
+            assert_eq!(journaled.len(), 5, "{on}: each trade says it is journalled");
+            for node in journaled {
+                let end = width - 32.0 - 8.0;
+                assert!(node.bounds.right().0 <= end, "{on}: the journal runs past {end}: {:?}", node.bounds);
+            }
+        }
+    }
+}
+
+/// What a glyph of a figure takes in `JetBrains Mono` at 12 pt.
+const SMALL_FIGURE_GLYPH: f32 = 7.2;
+
+/// The border of a day of the small month, one side.
+const DAY_BORDER: f32 = 1.0;
+
+/// The least part of its size a figure of six digits is drawn at in the small month.
+const DAY_SCALE: f32 = 0.85;
+
+#[test]
+fn a_day_of_six_figures_stays_in_its_cell_of_the_small_month() {
+    let _turn = take_turn();
+    for words in &LANGUAGES {
+        let fixture = with_large_trades(words);
+        for width in WIDTHS {
+            let on = format!("{} at {width}", words.code);
+            let mut app = fixture.start(width, 1400.0, |_| {});
+            app.wait_for_within("text:+399,704", WAIT).unwrap_or_else(|e| panic!("{on}: {e}"));
+            let nodes = app.screen().layout_nodes();
+            let card = card_of(&nodes, words.small_month, &on).bounds;
+            for figure in ["+399,704", "\u{2212}118,250", "+412", "\u{2212}250,000"] {
+                let found = saying(&nodes, figure, card.origin.y.0);
+                let [day] = found.as_slice() else { panic!("{on}: one day made {figure:?}: {found:?}") };
+                let cell = nodes.iter().find(|n| n.id == day.parent).expect("the cell of the day").bounds;
+                let (needed, given) = (figure_width(figure, SMALL_FIGURE_GLYPH), given(day));
+                let (from, to) = (cell.origin.x.0 + DAY_BORDER, cell.right().0 - DAY_BORDER);
+                // The box is the inside of the cell, no more and no less: a box as wide as its text gives a long
+                // figure nothing to shrink into, and it runs over the borders.
+                assert!(
+                    (day.bounds.origin.x.0 - from).abs() <= 0.5 && (day.bounds.right().0 - to).abs() <= 0.5,
+                    "{on}: {figure:?} needs {needed} points and stands at {:?}, its cell from {from} to {to}",
+                    day.bounds
+                );
+                assert!(given >= needed * DAY_SCALE, "{on}: {figure:?} is drawn at {} of its size", given / needed);
+            }
         }
     }
 }
