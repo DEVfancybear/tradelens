@@ -134,7 +134,14 @@ impl Drop for OpenAi {
     }
 }
 
+/// Waits until the last question is over. Its answer is on screen a moment before that, and until then
+/// Enter asks nothing and the conversation cannot be started over.
+fn wait_until_answered(app: &mut Headless) {
+    app.wait_for_gone("role:button[Dừng]", WAIT).expect("the last question is over");
+}
+
 fn send(app: &mut Headless, message: &str) {
+    wait_until_answered(app);
     app.type_text(MESSAGE, message).expect("typed");
     app.submit(MESSAGE).expect("Enter sends");
 }
@@ -264,6 +271,7 @@ fn a_question_that_failed_is_asked_again_as_it_was() {
     assert_eq!(service.question(0), service.question(1));
     assert!(!app.shows("Thử lại"), "the failure is gone");
 
+    wait_until_answered(&mut app);
     app.press("role:button[Cuộc trò chuyện mới]").expect("starts over");
     app.wait_for_within("Bạn muốn ghi hay hỏi gì?", WAIT).expect("an empty conversation");
 }
