@@ -15,12 +15,14 @@ use tradelens_core::{
 };
 
 use super::{
+    assistant_text::text_card,
     catalog_tags::catalog_tags,
     entry_plan, leaving,
     share::{self, ShareTarget},
 };
 use crate::i18n::plural;
 use crate::{
+    assistant::compose::About,
     format::{self, Sign},
     journal_draft::{Draft, added, key_of_choice, key_or_empty, removed, suggested_exit, ticked, unticked, with_value},
     nav::{self, Onward},
@@ -317,6 +319,7 @@ fn found_page(key: TradeKey, row: Memo<Option<TradeRow>>) -> impl IntoElement {
                         .child(facts_card(row))
                         .child(plan_card(&key))
                         .child(screenshots_card(&key, editor.failure))
+                        .child(comment_card(&key, editor.fields.notes))
                         .child(dynamic(move || {
                             // The two deals the app wrote for an imported journal's trade hold nothing to list.
                             from_row(row, |r| r.origin == Origin::Mt5).then(|| deals_card(row))
@@ -673,6 +676,27 @@ fn screenshots_card(key: &Rc<TradeKey>, failure: Signal<Option<String>>) -> impl
                     );
                 },
             )),
+    )
+}
+
+/// The AI's comment on the trade, put into the notes of its journal on request.
+fn comment_card(key: &Rc<TradeKey>, notes: Signal<String>) -> impl IntoElement + use<> {
+    let key = Rc::clone(key);
+    let about = computed(move || About::Trade(TradeKey::clone(&key)));
+    text_card(
+        t!("trade_detail.ai.title"),
+        t!("trade_detail.ai.about"),
+        about,
+        t!("trade_detail.ai.create"),
+        t!("trade_detail.ai.insert"),
+        move |comment| {
+            notes.update(|notes| {
+                if !notes.trim().is_empty() {
+                    notes.push_str("\n\n");
+                }
+                notes.push_str(&comment);
+            });
+        },
     )
 }
 

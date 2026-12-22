@@ -8,7 +8,7 @@ JSON (script Python) ┼─ chọn file ─► core::import ─┐
 Notion CSV / API ──┘                                ├─► tradelens-core (SQLite) ◄─► app NSH
                                                     │          ▲
                                                     │          │ changelog
-                            Google Drive / OneDrive ◄─► tradelens-cloud
+                            Google Drive / OneDrive ◄─► tradelens-cloud ◄─► OpenAI / Gemini (trợ lý AI)
 ```
 
 Kết nối MT5 trực tiếp (v0.4, `tradelens-mt5`): mỗi tài khoản người dùng đăng nhập có một bản MT5 portable chạy ẩn
@@ -19,9 +19,20 @@ EA và bridge HTTP của v0.1 đã bỏ.
 | Crate | Trách nhiệm | Không làm |
 |---|---|---|
 | `tradelens-core` | Model, deal → lệnh, thống kê, quy tắc, SQLite, đọc file | Mạng, UI |
-| `tradelens-cloud` | OAuth, Drive API, Notion API, gộp thay đổi, tải lịch tin Forex Factory | Đọc báo cáo MT5 |
+| `tradelens-cloud` | OAuth, Drive API, Notion API, OpenAI và Gemini, gộp thay đổi, tải lịch tin Forex Factory | Đọc báo cáo MT5 |
 | `tradelens-mt5` | Terminal portable, worker Python, luồng kết nối từng tài khoản, lệnh đóng / sửa SL-TP | Ghi DB, UI |
 | `nsh-app-tradelens` | Giao diện, store, điều phối luồng nền | Tính toán nghiệp vụ |
+
+## Trợ lý AI
+
+- `core::assistant`: mọi việc trợ lý làm được với nhật ký, là các công cụ có tên và tham số JSON (tìm lệnh, thống kê, thêm,
+  sửa, xoá lệnh, nhật ký ngày), lời dặn cho model, và phần dữ liệu được phép gửi (`Share`). Không biết gì về mạng.
+- `cloud::ai`: nói chuyện với từng dịch vụ (`openai`, `gemini`, đăng nhập `chatgpt`) sau một kiểu chung. Mức suy nghĩ
+  (`Effort`) chỉ được gửi khi người dùng chọn; các mức một model nhận lấy từ danh sách model của gói ChatGPT, còn với API key thì
+  từ bảng theo tên model trong `effort.rs`, vì hai API đó không liệt kê.
+- `app/src/assistant.rs` và `assistant/`: cấu hình, khoá, vòng hỏi → gọi công cụ → trả kết quả (tối đa 16 vòng), sống ở
+  owner gốc nên đổi trang không mất. Thêm và sửa chạy ngay kèm "Hoàn tác"; xoá chỉ **đề nghị**, chờ người dùng bấm trên thẻ.
+- Trợ lý không có công cụ nào chạm tới lệnh trên MT5.
 
 ## Quy ước
 

@@ -27,6 +27,11 @@ pub(crate) const fn millis(duration: Duration) -> f32 {
     duration.as_secs_f32() * 1000.0
 }
 
+/// Whether what moves may glide to its place.
+pub(crate) fn is_on() -> bool {
+    !untracked(reduce_motion)
+}
+
 /// How long a control takes to show that it is hovered or pressed: pass it to `.duration(..)`.
 pub(crate) fn feedback() -> f32 {
     if reduce_motion() { 0.0 } else { millis(FAST) }

@@ -27,6 +27,7 @@ pub mod palette;
 pub(crate) mod parts;
 pub(crate) mod plan_vs_actual;
 pub mod properties;
+pub mod prose;
 pub(crate) mod queue;
 pub(crate) mod r_chart;
 pub mod reorder;

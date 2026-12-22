@@ -1,0 +1,419 @@
+_version: 2
+
+# The AI assistant: its card in the settings (pages/assistant_settings.rs), the conversation
+# (pages/assistant.rs), and the cards of the texts it writes (pages/assistant_text.rs).
+assistant.title:
+  vi: "Trợ lý AI"
+  en: "AI assistant"
+assistant.summary:
+  vi: "Gửi ảnh chart để ghi lệnh, sửa nhật ký, hoặc hỏi về kết quả của bạn"
+  en: "Send a chart to record a trade, edit the journal, or ask about your results"
+assistant.on:
+  vi: "Bật trợ lý AI"
+  en: "Turn the AI assistant on"
+assistant.on.hint:
+  vi: "Khi tắt, app không gửi gì cho OpenAI hay Google"
+  en: "While it is off, the app sends nothing to OpenAI or Google"
+assistant.service:
+  vi: "Dịch vụ trả lời"
+  en: "Service that answers"
+assistant.service.hint:
+  vi: "Chọn cái bạn đang có"
+  en: "Pick the one you have"
+assistant.service.chatgpt:
+  vi: "Gói ChatGPT"
+  en: "ChatGPT plan"
+assistant.service.openai:
+  vi: "OpenAI API"
+  en: "OpenAI API"
+assistant.service.gemini:
+  vi: "Gemini API"
+  en: "Gemini API"
+
+# Signing in with ChatGPT.
+assistant.chatgpt.sign_in:
+  vi: "Tiếp tục với ChatGPT"
+  en: "Continue with ChatGPT"
+assistant.chatgpt.about:
+  vi: "Đăng nhập trong trình duyệt để dùng lượt có sẵn trong gói ChatGPT của bạn, không cần API key"
+  en: "Sign in in the browser to use what your ChatGPT plan includes. No API key needed"
+assistant.chatgpt.waiting:
+  vi: "Đang chờ bạn đăng nhập trong trình duyệt…"
+  en: "Waiting for you to sign in in the browser…"
+assistant.chatgpt.waiting.stuck:
+  vi: "Trang đăng nhập báo lỗi, hoặc bạn muốn đổi tài khoản? Đóng trang đó, bấm Huỷ rồi đăng nhập lại từ đây. Tài khoản của tổ chức phải được quản trị viên cho phép."
+  en: "Does the sign-in page show an error, or do you want another account? Close that page, press Cancel and sign in again from here. An organization's account needs its admin's permission."
+assistant.chatgpt.using_plan:
+  vi: "Bạn đang dùng gói ChatGPT của mình. Mỗi câu hỏi trong app tính vào hạn mức của gói."
+  en: "You're using your ChatGPT plan. Each question in the app counts toward the plan's limits."
+assistant.chatgpt.usage:
+  vi: "Quản lý lượt dùng"
+  en: "Manage usage"
+assistant.chatgpt.sign_out:
+  vi: "Đăng xuất ChatGPT"
+  en: "Sign out of ChatGPT"
+assistant.chatgpt.sign_out.title:
+  vi: "Đăng xuất ChatGPT khỏi TradeLens?"
+  en: "Sign TradeLens out of ChatGPT?"
+assistant.chatgpt.sign_out.body:
+  vi: "Trợ lý AI sẽ không trả lời cho đến khi bạn đăng nhập lại. Nhật ký không bị ảnh hưởng."
+  en: "The AI assistant will not answer until you sign in again. Your journal is not affected."
+assistant.chatgpt.sign_out.unconfirmed:
+  vi: "Đã đăng xuất trên máy này, nhưng chưa báo được cho OpenAI. Để chắc chắn, hãy gỡ TradeLens trong phần cài đặt bảo mật của tài khoản ChatGPT."
+  en: "Signed out on this computer, but OpenAI could not be told. To be sure, remove TradeLens in the security settings of your ChatGPT account."
+
+# The API keys.
+assistant.key:
+  vi: "API key của %{service}"
+  en: "%{service} key"
+assistant.key.placeholder:
+  vi: "Dán API key vào đây"
+  en: "Paste the API key here"
+assistant.key.save:
+  vi: "Lưu khoá"
+  en: "Save key"
+assistant.key.saved:
+  vi: "Đã lưu API key trong kho mật khẩu của hệ điều hành"
+  en: "The API key is saved in the operating system's credential store"
+assistant.key.forget:
+  vi: "Xoá khoá"
+  en: "Remove key"
+assistant.key.forget.title:
+  vi: "Xoá API key khỏi máy này?"
+  en: "Remove the API key from this computer?"
+assistant.key.forget.body:
+  vi: "Khoá vẫn còn hiệu lực ở nhà cung cấp. Muốn dùng lại trong app, bạn phải dán lại."
+  en: "The key stays valid with the provider. To use it in the app again you will have to paste it."
+assistant.key.get:
+  vi: "Lấy API key"
+  en: "Get an API key"
+assistant.key.where:
+  vi: "Khoá nằm trong kho mật khẩu của hệ điều hành, không đồng bộ lên cloud"
+  en: "The key stays in the operating system's credential store and never syncs to the cloud"
+assistant.gemini.free:
+  vi: "Với khoá miễn phí, Google có thể dùng nội dung bạn gửi (cả ảnh) để cải thiện sản phẩm và có thể có người đọc. Khoá có trả phí thì không."
+  en: "With a free key, Google may use what you send (pictures too) to improve its products, and people may read it. With a paid key it does not."
+assistant.openai.billing:
+  vi: "OpenAI tính tiền API theo lượng dùng, tách riêng với gói ChatGPT"
+  en: "OpenAI bills API usage by volume, separately from a ChatGPT plan"
+
+# A line across the conversation: the assistant no longer knows what is above it.
+assistant.forgot.less_shared:
+  vi: "Bạn vừa tắt một mục chia sẻ. Từ đây AI không còn thấy phần trò chuyện phía trên."
+  en: "You stopped sharing something. From here on the AI no longer sees the conversation above."
+assistant.forgot.other_service:
+  vi: "Đã đổi dịch vụ trả lời. Phần trò chuyện phía trên không được gửi sang dịch vụ mới."
+  en: "Another service answers now. The conversation above is not sent to it."
+
+# The model and the check.
+assistant.model:
+  vi: "Model"
+  en: "Model"
+assistant.model.hint:
+  vi: "Danh sách có sau khi kiểm tra kết nối"
+  en: "The list appears once the connection has been checked"
+# How long the model thinks before it answers.
+assistant.effort:
+  vi: "Mức suy nghĩ"
+  en: "Thinking level"
+assistant.effort.hint:
+  vi: "Cao hơn thì đọc ảnh kỹ hơn, nhưng chờ lâu hơn và tốn lượt dùng hơn"
+  en: "Higher reads pictures more carefully, but takes longer and uses more of your quota"
+assistant.effort.default:
+  vi: "Mặc định của model"
+  en: "The model's default"
+assistant.effort.minimal:
+  vi: "Tối thiểu"
+  en: "Minimal"
+assistant.effort.low:
+  vi: "Thấp"
+  en: "Low"
+assistant.effort.medium:
+  vi: "Vừa"
+  en: "Medium"
+assistant.effort.high:
+  vi: "Cao"
+  en: "High"
+assistant.effort.xhigh:
+  vi: "Rất cao"
+  en: "Extra high"
+assistant.effort.max:
+  vi: "Tối đa"
+  en: "Maximum"
+assistant.check:
+  vi: "Kiểm tra kết nối"
+  en: "Check connection"
+assistant.checking:
+  vi: "Đang kiểm tra kết nối…"
+  en: "Checking the connection…"
+assistant.works:
+  vi: "Kết nối được, có %{n} model để chọn"
+  en: "It works. Models to choose from: %{n}"
+
+# What is shared.
+assistant.share_notes:
+  vi: "Cho AI đọc ghi chú"
+  en: "Let the AI read your notes"
+assistant.share_notes.hint:
+  vi: "Ghi chú và luận điểm của lệnh, nhật ký ngày, quy tắc của setup"
+  en: "Notes on trades and why they were entered, the day journal, the rules of setups"
+assistant.share_money:
+  vi: "Cho AI xem số tiền"
+  en: "Let the AI see money"
+assistant.share_money.hint:
+  vi: "Lời lỗ theo tiền và khối lượng. Khi tắt, AI chỉ thấy R và phần trăm"
+  en: "Profit and loss in money, and lot sizes. While off, the AI sees only R and percentages"
+assistant.sends:
+  vi: "Mỗi câu hỏi gửi đi: tin nhắn và ảnh của bạn, cùng phần nhật ký cần để trả lời (symbol, giá, thời gian, R, setup, tag, lỗi, cảm xúc, điểm). Về tài khoản MT5, chỉ gửi tên server và 3 số cuối. Trợ lý chỉ ghi vào nhật ký, không đặt, sửa hay đóng lệnh trên MT5."
+  en: "Each question sends your message and pictures, and the part of the journal needed to answer (symbol, prices, times, R, setup, tags, mistakes, emotions, grades). Of your MT5 account, only the server name and the last 3 digits are sent. The assistant only writes in the journal: it does not place, change or close orders in MT5."
+
+# The conversation.
+assistant.new:
+  vi: "Cuộc trò chuyện mới"
+  en: "New conversation"
+assistant.off:
+  vi: "Trợ lý AI đang tắt"
+  en: "The AI assistant is off"
+assistant.off.hint:
+  vi: "Bật trong Cài đặt, rồi đăng nhập ChatGPT hoặc dán API key của OpenAI hay Gemini"
+  en: "Turn it on in Settings, then sign in with ChatGPT or paste an OpenAI or Gemini API key"
+assistant.signed_out:
+  vi: "Chưa đăng nhập ChatGPT"
+  en: "Not signed in to ChatGPT"
+assistant.signed_out.hint:
+  vi: "Đăng nhập trong Cài đặt, hoặc chọn dịch vụ khác ở đó"
+  en: "Sign in from Settings, or choose another service there"
+assistant.no_key:
+  vi: "Chưa có khoá %{service}"
+  en: "No %{service} key yet"
+assistant.no_key.hint:
+  vi: "Dán khoá trong Cài đặt, hoặc chọn dịch vụ khác ở đó"
+  en: "Paste a key in Settings, or choose another service there"
+assistant.open_settings:
+  vi: "Mở Cài đặt"
+  en: "Open Settings"
+assistant.empty:
+  vi: "Bạn muốn ghi hay hỏi gì?"
+  en: "What do you want to record or ask?"
+assistant.empty.hint:
+  vi: "Gửi ảnh chart có entry, SL, TP để ghi thành lệnh. Bạn cũng có thể bảo sửa hay xoá lệnh."
+  en: "Send a chart showing entry, SL and TP to record it as a trade. You can also ask to edit or delete trades."
+assistant.suggest.image:
+  vi: "Ghi lệnh từ ảnh chart"
+  en: "Record a trade from a chart"
+assistant.suggest.week:
+  vi: "Tuần này tôi giao dịch thế nào?"
+  en: "How did I trade this week?"
+assistant.suggest.setup:
+  vi: "Setup nào hiệu quả nhất 30 ngày qua?"
+  en: "Which setup worked best in the last 30 days?"
+assistant.suggest.mistake:
+  vi: "Lỗi nào làm tôi mất nhiều R nhất?"
+  en: "Which mistake cost me the most R?"
+assistant.thinking:
+  vi: "Đang suy nghĩ…"
+  en: "Thinking…"
+assistant.working:
+  vi: "Đang làm việc với nhật ký…"
+  en: "Working on the journal…"
+assistant.you_stopped:
+  vi: "Bạn đã dừng câu trả lời này."
+  en: "You stopped this answer."
+assistant.again:
+  vi: "Thử lại"
+  en: "Try again"
+assistant.stopped:
+  vi: "tác vụ bị dừng: %{error}"
+  en: "the task stopped: %{error}"
+
+# The message being written.
+assistant.message:
+  vi: "Tin nhắn cho trợ lý AI"
+  en: "Message to the AI assistant"
+assistant.message.placeholder:
+  vi: "Nhập tin nhắn, dán hoặc kéo ảnh vào đây"
+  en: "Type a message, or paste or drop a picture here"
+assistant.attach:
+  vi: "Thêm ảnh"
+  en: "Add pictures"
+assistant.image:
+  vi: "Ảnh đã gửi"
+  en: "Picture sent"
+assistant.remove_image:
+  vi: "Bỏ ảnh %{n}"
+  en: "Remove picture %{n}"
+assistant.send:
+  vi: "Gửi"
+  en: "Send"
+assistant.stop:
+  vi: "Dừng"
+  en: "Stop"
+assistant.unfit.unreadable:
+  vi: "Có tệp không đọc được. Trợ lý nhận ảnh PNG, JPG, WebP, GIF tối đa 10 MB."
+  en: "A file could not be read. The assistant takes PNG, JPG, WebP and GIF pictures of up to 10 MB."
+assistant.unfit.too_many:
+  vi: "Mỗi tin nhắn gửi được tối đa 8 ảnh."
+  en: "A message takes up to 8 pictures."
+assistant.footer.chatgpt:
+  vi: "%{model} · đang dùng gói ChatGPT của bạn"
+  en: "%{model} · using your ChatGPT plan"
+assistant.footer.openai:
+  vi: "%{model} · API key OpenAI của bạn"
+  en: "%{model} · your OpenAI API key"
+assistant.footer.gemini:
+  vi: "%{model} · API key Gemini của bạn"
+  en: "%{model} · your Gemini API key"
+assistant.check_figures:
+  vi: "AI có thể đọc sai ảnh, hãy xem lại số vừa ghi"
+  en: "AI can misread a picture, so check what it recorded"
+
+# The cards of what the assistant did.
+assistant.added:
+  vi: "Đã thêm lệnh"
+  en: "Trade added"
+assistant.edited:
+  vi: "Đã sửa lệnh"
+  en: "Trade edited"
+assistant.edited.fields:
+  vi: "Đã đổi: %{fields}"
+  en: "Changed: %{fields}"
+assistant.day_note:
+  vi: "Đã ghi nhật ký ngày %{day}"
+  en: "Daily note written for %{day}"
+assistant.still_open:
+  vi: "Đang mở"
+  en: "Still open"
+assistant.open_trade:
+  vi: "Mở lệnh"
+  en: "Open trade"
+assistant.open_day:
+  vi: "Mở nhật ký ngày"
+  en: "Open the daily note"
+assistant.undo:
+  vi: "Hoàn tác"
+  en: "Undo"
+assistant.undone:
+  vi: "Đã hoàn tác"
+  en: "Undone"
+assistant.delete.question.one:
+  vi: "Xoá %{n} lệnh này?"
+  en: "Delete this trade?"
+assistant.delete.question.other:
+  vi: "Xoá %{n} lệnh này?"
+  en: "Delete these %{n} trades?"
+assistant.delete.more.one:
+  vi: "và %{n} lệnh nữa"
+  en: "and %{n} more trade"
+assistant.delete.more.other:
+  vi: "và %{n} lệnh nữa"
+  en: "and %{n} more trades"
+assistant.delete.hint:
+  vi: "Nhật ký và ảnh của lệnh cũng mất. Không hoàn tác được."
+  en: "Their journal entries and pictures go too. This cannot be undone."
+assistant.delete.keep:
+  vi: "Giữ lại"
+  en: "Keep"
+assistant.deleted.one:
+  vi: "Đã xoá %{n} lệnh"
+  en: "%{n} trade deleted"
+assistant.deleted.other:
+  vi: "Đã xoá %{n} lệnh"
+  en: "%{n} trades deleted"
+assistant.kept:
+  vi: "Đã giữ lại, không xoá gì"
+  en: "Kept. Nothing was deleted"
+assistant.field.symbol:
+  vi: "Symbol"
+  en: "Symbol"
+assistant.field.side:
+  vi: "Buy / Sell"
+  en: "Buy / Sell"
+assistant.field.status:
+  vi: "Trạng thái"
+  en: "Status"
+assistant.field.opened:
+  vi: "Thời gian vào"
+  en: "Opened"
+assistant.field.closed:
+  vi: "Thời gian ra"
+  en: "Closed"
+assistant.field.lot:
+  vi: "Khối lượng"
+  en: "Lots"
+assistant.field.entry:
+  vi: "Entry"
+  en: "Entry"
+assistant.field.exit:
+  vi: "Giá thoát"
+  en: "Exit"
+assistant.field.stop_loss:
+  vi: "SL"
+  en: "SL"
+assistant.field.take_profit:
+  vi: "TP"
+  en: "TP"
+assistant.field.money:
+  vi: "Lời lỗ"
+  en: "Profit and loss"
+assistant.field.result_r:
+  vi: "Kết quả R"
+  en: "Result (R)"
+assistant.field.setup:
+  vi: "Setup"
+  en: "Setup"
+assistant.field.tags:
+  vi: "Tag"
+  en: "Tags"
+assistant.field.mistakes:
+  vi: "Lỗi"
+  en: "Mistakes"
+assistant.field.emotions:
+  vi: "Cảm xúc"
+  en: "Emotions"
+assistant.field.grades:
+  vi: "Điểm"
+  en: "Grades"
+assistant.field.exit_reason:
+  vi: "Lý do thoát"
+  en: "Exit reason"
+assistant.field.market:
+  vi: "Bối cảnh"
+  en: "Market"
+assistant.field.followed_plan:
+  vi: "Theo kế hoạch"
+  en: "Followed the plan"
+assistant.field.review_later:
+  vi: "Xem lại sau"
+  en: "Review later"
+assistant.field.notes:
+  vi: "Ghi chú"
+  en: "Notes"
+assistant.field.images:
+  vi: "Ảnh"
+  en: "Pictures"
+
+# The texts written on request.
+assistant.writing:
+  vi: "Đang viết…"
+  en: "Writing…"
+assistant.nothing:
+  vi: "Chưa có lệnh nào đóng trong kỳ này nên chưa có gì để tóm tắt."
+  en: "No trade closed in this period, so there is nothing to sum up yet."
+assistant.rewrite:
+  vi: "Viết lại"
+  en: "Write again"
+assistant.disclaimer:
+  vi: "Gợi ý để bạn tự kiểm tra, không phải lời khuyên đầu tư. %{model} viết."
+  en: "Suggestions to check for yourself, not investment advice. Written by %{model}."
+assistant.sent:
+  vi: "Gửi cho AI: %{what}. Đổi trong Cài đặt."
+  en: "Sent to the AI: %{what}. Change this in Settings."
+assistant.sent.figures:
+  vi: "R, symbol, giá, setup, tag, lỗi"
+  en: "R, symbols, prices, setups, tags, mistakes"
+assistant.sent.notes:
+  vi: "ghi chú"
+  en: "notes"
+assistant.sent.money:
+  vi: "số tiền"
+  en: "money"

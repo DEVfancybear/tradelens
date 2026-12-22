@@ -142,7 +142,8 @@ fn key_of(db: &Db, symbol: &str) -> TradeKey {
 fn the_number_keys_open_the_pages_of_the_trading_group_in_the_sidebars_order() {
     let fixture = Fixture::new();
     let mut app = start(&fixture);
-    for (key, page) in [("ctrl+2", TRADES), ("ctrl+7", REVIEW), ("ctrl+8", MISSED)] {
+    for (key, page) in [("ctrl+2", TRADES), ("ctrl+7", REVIEW), ("ctrl+8", MISSED), ("ctrl+9", "Trợ lý AI đang tắt")]
+    {
         app.press_key(key).expect("a key");
         shows(&mut app, page);
     }

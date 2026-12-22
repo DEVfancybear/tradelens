@@ -184,19 +184,23 @@ review.queue.tag_mistake:
   vi: "Gắn lỗi"
   en: "Tag mistake"
 
-# The AI summary (not built yet).
+# The AI summary.
 review.ai.title:
   vi: "Tóm tắt kỳ bằng AI"
   en: "AI summary of the period"
-review.ai.not_built:
-  vi: "Chưa làm"
-  en: "Not built yet"
 review.ai.about:
-  vi: "Tắt mặc định. Khi có, chỉ gửi R, tag, lỗi và ghi chú — không gửi số tiền — để AI gợi ý điều cần tự kiểm tra."
-  en: "Off by default. When it exists, it sends only R, tags, mistakes and notes — never amounts of money — so the AI can suggest what to check for yourself."
+  vi: "AI đọc số liệu của kỳ rồi viết vài dòng: điều gì khác kỳ trước, setup và lỗi nào đáng xem lại."
+  en: "The AI reads the period's figures and writes a few lines: what changed from the period before, and which setups and mistakes are worth another look."
 review.ai.create:
   vi: "Tạo tóm tắt"
   en: "Create summary"
+review.ai.insert:
+  vi: "Chèn vào tổng kết"
+  en: "Insert into the review"
+# The question the inserted summary answers, among the questions of the review.
+review.ai.answer:
+  vi: "Tóm tắt bằng AI"
+  en: "AI summary"
 
 # The note templates.
 review.templates:

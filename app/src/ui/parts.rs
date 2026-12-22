@@ -84,6 +84,23 @@ pub(crate) fn card(title: impl Into<SharedString>, body: impl IntoElement) -> im
     card_frame().child(card_title(title)).child(body)
 }
 
+/// A card about something that is on or off as a whole: `control` turns it from beside the title, and
+/// `hint` says what off means.
+pub(crate) fn card_with_control(
+    title: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+    control: impl IntoElement,
+    body: impl IntoElement,
+) -> impl IntoElement {
+    let said = view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_1()
+        .child(card_title(title))
+        .child(text(hint.into()).text_xs().text_color(move || theme().muted_foreground));
+    card_frame().child(view().flex_row().items_center().gap_4().child(said).child(control)).child(body)
+}
+
 fn card_frame() -> View {
     view()
         .p_5()

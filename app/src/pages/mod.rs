@@ -8,6 +8,9 @@ mod account_picker;
 mod account_trades;
 mod accounts;
 mod analytics;
+mod assistant;
+mod assistant_settings;
+mod assistant_text;
 mod calendar;
 mod catalog_tags;
 mod cloud;
@@ -43,6 +46,7 @@ pub(crate) fn page(route: Route) -> AnyElement {
         Route::Journal => journal::journal().into_element(),
         Route::Review => review::review().into_element(),
         Route::Missed => missed::missed().into_element(),
+        Route::Assistant => assistant::assistant_page().into_element(),
         Route::Playbook => playbook::playbook().into_element(),
         Route::Accounts => accounts::accounts().into_element(),
         Route::DataSources => data_sources::data_sources().into_element(),

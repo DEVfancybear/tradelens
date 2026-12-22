@@ -13,9 +13,11 @@
 //! - `insight`   the calendar, analytics and discipline figures read out of a snapshot
 //! - `mt5`        the direct MT5 connection: a hidden terminal per account the trader signed in to
 //! - `news`       the red news of the week, fetched from Forex Factory every half hour
+//! - `assistant`  the AI assistant: its access, the conversation, and the texts written on request
 //! - `ui`         the app's styled components and tokens; pages use only these
 //! - `pages`      one module per screen
 
+mod assistant;
 mod cloud;
 mod format;
 mod i18n;
@@ -37,6 +39,7 @@ mod zone;
 use nsh_base::theme;
 use nsh_core::{element::desktop::window, prelude::*};
 
+pub use assistant::URL_SETTING as AI_URL_SETTING;
 pub use cloud::CREDENTIALS_SETTING;
 pub use i18n::window_builds;
 pub use news::{OFF as NEWS_OFF, URL_SETTING as NEWS_URL_SETTING};
@@ -126,6 +129,7 @@ pub fn Workspace() -> impl IntoElement {
     update::provide();
     mt5::provide();
     news::provide();
+    assistant::provide();
     pages::follow_appearance();
     i18n::follow_language();
     view()

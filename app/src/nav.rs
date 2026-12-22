@@ -27,6 +27,7 @@ pub(crate) enum Route {
     Journal,
     Review,
     Missed,
+    Assistant,
     Playbook,
     Accounts,
     DataSources,
@@ -51,6 +52,7 @@ pub(crate) const TRADING: &[Route] = &[
     Route::Journal,
     Route::Review,
     Route::Missed,
+    Route::Assistant,
 ];
 
 pub(crate) const SECTIONS: &[Section] = &[
@@ -72,6 +74,7 @@ impl Route {
             Self::Journal => t!("nav.journal"),
             Self::Review => t!("nav.review"),
             Self::Missed => t!("nav.missed"),
+            Self::Assistant => t!("nav.assistant"),
             Self::Playbook => t!("nav.playbook"),
             Self::Accounts => t!("nav.accounts"),
             Self::DataSources => t!("nav.data_sources"),
@@ -91,6 +94,7 @@ impl Route {
             Self::Journal => Icon::Journal,
             Self::Review => Icon::Review,
             Self::Missed => Icon::Missed,
+            Self::Assistant => Icon::Assistant,
             Self::Playbook => Icon::Playbook,
             Self::Accounts => Icon::Accounts,
             Self::DataSources => Icon::DataSources,

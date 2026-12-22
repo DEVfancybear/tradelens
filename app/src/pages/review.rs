@@ -14,11 +14,13 @@ use tradelens_core::{
 
 use super::{
     account_picker::account_picker,
+    assistant_text::text_card,
     leaving,
     share::{self, PRIVACY_CHOICES, ShareTarget, privacy_label},
 };
 use crate::i18n::plural;
 use crate::{
+    assistant::compose::About,
     format::{self, Sign},
     insight, month_report,
     nav::{self, Onward, Route},
@@ -28,8 +30,8 @@ use crate::{
     ui::{
         chips::{Tone, chip, chip_width, pnl_text},
         controls::{
-            Variant, action, action_icon, action_icon_when, action_when, add_field, cell_button, icon_action, rating,
-            segmented, textarea,
+            Variant, action, action_icon, action_icon_when, add_field, cell_button, icon_action, rating, segmented,
+            textarea,
         },
         date_picker::{DatePick, date_pick, date_trigger},
         icons::Icon,
@@ -105,6 +107,8 @@ pub(crate) fn review() -> impl IntoElement {
         });
         untracked(|| requested.set(Jump(None)));
     });
+    // The AI's summary on its way into the review's answers.
+    let summary = signal(None::<String>);
     page_with(
         t!("review.title"),
         t!("review.summary"),
@@ -134,7 +138,7 @@ pub(crate) fn review() -> impl IntoElement {
                         .flex_1()
                         .min_w(px(520.0))
                         .gap_6()
-                        .child(questions_card(period, anchor))
+                        .child(questions_card(period, anchor, summary))
                         .child(highlights_card(period, anchor)),
                 )
                 .child(
@@ -143,7 +147,7 @@ pub(crate) fn review() -> impl IntoElement {
                         .gap_6()
                         .child(queue_card())
                         .child(report_card(period, anchor))
-                        .child(ai_card())
+                        .child(ai_card(period, anchor, summary))
                         .child(templates_card()),
                 ),
         ),
@@ -592,7 +596,11 @@ fn source_of(
     })
 }
 
-fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoElement {
+fn questions_card(
+    period: Signal<Period>,
+    anchor: Signal<NaiveDate>,
+    summary: Signal<Option<String>>,
+) -> impl IntoElement {
     let store = store();
     let loaded = query_with(
         move || {
@@ -630,7 +638,7 @@ fn questions_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl Int
             if ready.get() {
                 // Made once, then it follows the review shown: another period, or what is stored of it.
                 untracked(|| match shown.get_untracked() {
-                    Some(first) => answers_form(first, shown, waiting).into_element(),
+                    Some(first) => answers_form(first, shown, waiting, summary).into_element(),
                     None => view().into_element(),
                 })
             } else {
@@ -688,8 +696,14 @@ fn identity(review: &PeriodReview) -> (Period, NaiveDate, Option<i64>) {
 }
 
 /// The questions of the review shown, the discipline grade and the button that stores them. Made
-/// once: another period, or a change in what is stored, is laid into the same boxes.
-fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiting: Memo<bool>) -> impl IntoElement {
+/// once: another period, or a change in what is stored, is laid into the same boxes. A `summary` that
+/// arrives is an answer of its own, for the trader to edit and save.
+fn answers_form(
+    first: PeriodReview,
+    latest: Signal<Option<PeriodReview>>,
+    waiting: Memo<bool>,
+    summary: Signal<Option<String>>,
+) -> impl IntoElement {
     let write = writer();
     let answers = signal(first.answers.clone());
     let grade = signal(first.rating);
@@ -720,6 +734,7 @@ fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiti
             }
         });
     });
+    take_summary(answers, waiting, summary);
     let save_then = move |then: Onward| {
         let review = current();
         busy.set(true);
@@ -815,6 +830,33 @@ fn answer_inputs(answers: Signal<Vec<(String, String)>>, grade: Signal<u8>, wait
                     },
                 )),
         )
+}
+
+/// Lays a `summary` that arrives into the answers, unless they are about to be another period's.
+fn take_summary(answers: Signal<Vec<(String, String)>>, waiting: Memo<bool>, summary: Signal<Option<String>>) {
+    effect(move || {
+        let Some(text) = summary.get() else { return };
+        untracked(|| {
+            batch(|| {
+                summary.set(None);
+                if !waiting.get_untracked() {
+                    answers.update(|all| insert_answer(all, t!("review.ai.answer"), &text));
+                }
+            });
+        });
+    });
+}
+
+/// Adds `text` as the answer to `prompt`, after what is already written there.
+fn insert_answer(answers: &mut Vec<(String, String)>, prompt: String, text: &str) {
+    match answers.iter_mut().find(|(asked, _)| *asked == prompt) {
+        Some((_, answer)) if answer.trim().is_empty() => text.clone_into(answer),
+        Some((_, answer)) => {
+            answer.push_str("\n\n");
+            answer.push_str(text);
+        }
+        None => answers.push((prompt, text.to_owned())),
+    }
 }
 
 // --- the standout trades ------------------------------------------------------------------------
@@ -996,15 +1038,22 @@ fn queue_card() -> impl IntoElement {
 
 // --- the AI summary and the templates ----------------------------------------------------------------
 
-/// The AI summary is not built yet: shown, and off.
-fn ai_card() -> impl IntoElement {
-    card(
+/// The AI's summary of the period shown, put into the review's answers on request.
+fn ai_card(period: Signal<Period>, anchor: Signal<NaiveDate>, summary: Signal<Option<String>>) -> impl IntoElement {
+    let store = store();
+    let about = computed(move || {
+        let period = period.get();
+        About::Period { period, start: period.bounds(anchor.get()).0, account: store.accounts.get().id() }
+    });
+    text_card(
         t!("review.ai.title"),
-        view()
-            .gap_3()
-            .child(chip(t!("review.ai.not_built"), Tone::Neutral))
-            .child(text(t!("review.ai.about")).text_sm().text_color(move || theme().muted_foreground))
-            .child(view().flex_row().child(action_when(t!("review.ai.create"), Variant::Secondary, || false, || {}))),
+        t!("review.ai.about"),
+        about,
+        t!("review.ai.create"),
+        t!("review.ai.insert"),
+        move |text| {
+            summary.set(Some(text));
+        },
     )
 }
 

@@ -195,6 +195,11 @@ impl Store {
         self.db.get()
     }
 
+    /// The handle to write with, for what keeps the store's own handle.
+    pub(crate) fn writer(self) -> Writer {
+        Writer { store: self }
+    }
+
     /// How many times a restore replaced the database (tracked).
     pub(crate) fn replaced(&self) -> u64 {
         self.replaced.get()

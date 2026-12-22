@@ -7,7 +7,9 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use tradelens_core::{Db, DbError, catalog::FieldScope, i18n::Lang, time::TimeDisplay};
 
+use super::assistant_settings::assistant_card;
 use crate::{
+    assistant::assistant,
     i18n, nav,
     store::{Reading, query, writer},
     ui::{
@@ -131,7 +133,11 @@ pub(crate) fn settings() -> impl IntoElement {
         write.run(move |db: &mut Db| db.set_setting(key, &value), move |result| error.set(result.err()));
     };
     // The design's two columns. Its shortcuts are on the right, but most of its left cards are not
-    // built yet: they stand on the left (see the design README's table).
+    // built yet: they stand on the left, and go where the design has them once the assistant is on and
+    // its choices make the left column the longer one (see the design README's table).
+    let assistant = assistant();
+    let left_is_long = computed(move || assistant.is_on());
+    let shortcuts = move |here: bool| dynamic(move || (left_is_long.get() == here).then(|| untracked(shortcuts_card)));
     page(
         t!("settings.title"),
         t!("settings.summary"),
@@ -148,7 +154,8 @@ pub(crate) fn settings() -> impl IntoElement {
                         .gap_6()
                         .child(appearance_card(looks, remember))
                         .child(time_card(clock, remember))
-                        .child(shortcuts_card()),
+                        .child(assistant_card())
+                        .child(shortcuts(false)),
                 )
                 .child(
                     view()
@@ -158,6 +165,7 @@ pub(crate) fn settings() -> impl IntoElement {
                         .gap_6()
                         .child(data_card(stored))
                         .child(forms_card())
+                        .child(shortcuts(true))
                         .child(about_card()),
                 ),
         ),

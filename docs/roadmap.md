@@ -109,6 +109,15 @@ Bộ cài chưa ký số nên Windows SmartScreen có thể cảnh báo (Thông 
 - **Còn lại của v0.4:** copier nhiều tài khoản (cách tính lot, đổi symbol, copy ngược, lệnh chờ, chốt an toàn) — chờ chốt
   đặc tả với người dùng; kiểm tra trên MT5 thật (máy dev chưa có Python và MT5).
 
+## Trợ lý AI (22/12/2026)
+
+- **Ba cách kết nối**, chọn ở Cài đặt, tắt sẵn: đăng nhập bằng gói ChatGPT, OpenAI API key, Gemini API key.
+- **Màn Trợ lý AI** (`pages/assistant.rs`): gửi ảnh chart (kéo thả, dán, chọn file) để ghi lệnh, sửa, xoá, hỏi về kết quả.
+  Thêm và sửa có "Hoàn tác"; xoá phải bấm xác nhận trên thẻ.
+- **Tóm tắt tuần / tháng** ở Tổng kết và **nhận xét từng lệnh** ở chi tiết lệnh; chèn vào tổng kết hoặc ghi chú khi người dùng bấm.
+- **Lệnh đang mở nhập tay:** công tắc "Lệnh đang mở" ở Nhập lệnh, vì ảnh gửi lên thường là lệnh chưa đóng.
+- Thử không cần tài khoản: setting `ai.url` trỏ tới một máy chủ giả; `TRADELENS_KEYRING` đổi tên ngăn khoá của bản thử.
+
 ## Đã làm trong v0.3
 
 - **Sync nhiều máy** (`crates/cloud`, `crates/core::sync`): nhật ký thay đổi theo từng trường, gộp theo lần sửa mới nhất,
@@ -121,8 +130,7 @@ Bộ cài chưa ký số nên Windows SmartScreen có thể cảnh báo (Thông 
 
 ## Để sau (chưa xếp lịch)
 
-- **Tóm tắt tuần bằng AI** (tắt mặc định, key riêng): người dùng quyết định chưa cần; crate `tradelens-cloud::ai` và thẻ
-  tắt ở Tổng kết giữ nguyên, chưa nối.
+- Trợ lý AI: chưa đọc và chưa ghi được lệnh bỏ lỡ; cuộc trò chuyện chưa lưu qua lần mở app sau.
 - Mã hoá đầu cuối bằng passphrase, dọn file `changes/` cũ, Dropbox (xem `docs/cloud-sync.md`).
 
 ## Thay đổi 23/11/2026: bỏ EA và bridge

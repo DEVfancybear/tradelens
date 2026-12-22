@@ -508,3 +508,29 @@ fn the_settings_columns_are_balanced_and_fit_a_maximised_window_without_scrollin
         );
     }
 }
+
+#[test]
+fn the_shortcuts_stand_on_the_right_once_the_assistant_has_its_choices() {
+    let fixture = Fixture::new();
+    let mut app = fixture.start(1685.0, 1017.0, |_| {});
+    app.press("role:button[Cài đặt]").expect("the settings row");
+    app.wait_for_within("label:Bật trợ lý AI", WAIT).expect("the switch");
+    let shortcuts_beside = |app: &mut Headless, neighbour: &str| {
+        let nodes = app.screen().layout_nodes();
+        let left_of = |title: &str| card_of(&nodes, title).bounds.origin.x.0;
+        (left_of("Phím tắt") - left_of(neighbour)).abs() < 1.0
+    };
+    assert!(shortcuts_beside(&mut app, "Giao diện"), "on the left while the assistant is off");
+    app.press("label:Bật trợ lý AI").expect("on");
+    app.wait_for_within("Dịch vụ trả lời", WAIT).expect("what there is to choose");
+    assert!(shortcuts_beside(&mut app, "Dữ liệu"), "on the right once the left column is the longer one");
+    let nodes = app.screen().layout_nodes();
+    let card = card_of(&nodes, "Phím tắt").bounds;
+    for keys in ["Ctrl+1…9", "Alt+← / →", "Ctrl+Shift+S"] {
+        let shown = texts_of(&nodes, &[keys]).first().map(|node| node.bounds).expect("the keys");
+        assert!(
+            shown.origin.x.0 + shown.size.width.0 <= card.origin.x.0 + card.size.width.0,
+            "{keys} stay in the card, however long what they do is: {shown:?} in {card:?}"
+        );
+    }
+}

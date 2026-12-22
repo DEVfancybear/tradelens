@@ -768,6 +768,35 @@ pub(crate) fn textarea(
         )
 }
 
+/// The box a message is written in: it grows with the text up to `MESSAGE_MAX`, Enter sends it and
+/// Shift+Enter starts a new line. `on_paste` hears a paste that holds no text, a picture as a rule.
+pub(crate) fn message_box(
+    label: impl Into<SharedString>,
+    placeholder: impl Into<SharedString>,
+    value: impl Fn() -> String + 'static,
+    on_change: impl Fn(&str) + 'static,
+    on_send: impl Fn() + 'static,
+    on_paste: impl Fn() + 'static,
+) -> impl IntoElement {
+    text_input(label.into(), placeholder, value)
+        .multiline(true)
+        .min_w(px(0.0))
+        .min_h(px(34.0))
+        .max_h(px(MESSAGE_MAX))
+        .py(px(7.0))
+        .on_change(move |text: &str| on_change(text))
+        .submit_behavior(SubmitBehavior::Submit)
+        .on_submit(move |_: &str| on_send())
+        .on_paste(move |event: &PasteEvent| {
+            if event.text.is_empty() {
+                on_paste();
+            }
+        })
+}
+
+/// The tallest a [`message_box`] grows, in points: about seven lines.
+const MESSAGE_MAX: f32 = 154.0;
+
 /// A group of toggles to pick several of: each of `options` is `(key, label)`; `selected`
 /// holds the keys that are on and `on_toggle` hears `(key, on)`. The toggles are made again
 /// only when the options change, never when the selection does.
