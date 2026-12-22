@@ -454,16 +454,42 @@ fn a_review_tile_opens_the_trades_behind_it() {
 
 // --- Tổng kết & xem lại -------------------------------------------------------------------------------
 
-#[test]
-fn the_review_queue_lists_the_trades_that_need_a_look() {
-    let fixture = Fixture::new();
+/// The seeded trades, the second of them flagged "Xem lại sau".
+fn seed_with_a_flagged_trade(fixture: &Fixture) {
     let mut db = fixture.db();
     seed(&mut db);
     let flagged =
         JournalEntry { review_later: true, notes: "xem lại điểm vào".into(), ..JournalEntry::default() };
     db.save_journal(&key_of(&db, 2), &flagged).expect("the journal is stored");
-    drop(db);
+}
 
+#[test]
+fn reading_the_data_again_leaves_the_buttons_of_the_review_queue_in_place() {
+    let fixture = Fixture::new();
+    seed_with_a_flagged_trade(&fixture);
+    let mut app = fixture.start();
+    open_page(&mut app, "Tổng kết & xem lại", "Hàng chờ xem lại · 3");
+    app.wait_for_within("Tất cả (1)", WAIT).expect("the account is read");
+    let open_button = |app: &Headless| {
+        let nodes = app.screen().layout_nodes();
+        let label = nodes.iter().find(|n| n.text.as_ref().is_some_and(|t| &*t.text.text == "Mở"));
+        label.map(|n| n.id).expect("the button of the flagged trade")
+    };
+    let before = open_button(&app);
+
+    // Another account changes nothing in the queue; its count in the header says the data was read again.
+    let other =
+        AccountInfo { login: "777".into(), server: "Demo".into(), currency: "USD".into(), ..Default::default() };
+    fixture.db().upsert_account(&other).expect("the account is stored");
+    nsh_app_tradelens::data_changed();
+    app.wait_for_within("Tất cả (2)", WAIT).expect("the data is read again");
+    assert_eq!(open_button(&app), before, "a button made again loses the press that is under way on it");
+}
+
+#[test]
+fn the_review_queue_lists_the_trades_that_need_a_look() {
+    let fixture = Fixture::new();
+    seed_with_a_flagged_trade(&fixture);
     let mut app = fixture.start();
     open_page(&mut app, "Tổng kết & xem lại", "Hàng chờ xem lại · 3");
     app.wait_for("2 lệnh chưa ghi nhật ký").expect("the trades with nothing written");
@@ -471,7 +497,7 @@ fn the_review_queue_lists_the_trades_that_need_a_look() {
     app.wait_for("+$80.00").expect("the week's net");
     app.wait_for("3 lệnh").expect("and how many trades made it");
     app.press("role:button[Mở]").expect("the flagged trade opens");
-    app.wait_for("Nhật ký lệnh").expect("on the trade's page");
+    app.wait_for_within("Nhật ký lệnh", WAIT).expect("on the trade's page");
 }
 
 #[test]

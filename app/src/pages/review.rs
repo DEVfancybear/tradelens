@@ -1,7 +1,7 @@
 //! Tổng kết & xem lại (Review): the week/month review questions, the review queue, the note templates.
 //! Design: `docs/design/screens/review.html`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{Duration, NaiveDate};
 use nsh_base::theme;
@@ -948,20 +948,37 @@ fn highlights_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl In
 /// How many trades the queue's detail line names.
 const NAMED: usize = 3;
 
-/// The queue of the snapshot grouped by why: `(reason, the trades with it)`, in the order a
-/// trader works through them.
-fn queue_groups(snapshot: &Snapshot) -> (usize, Vec<(QueueReason, Vec<TradeKey>)>) {
+/// The trades of the queue that wait for one reason, as its card shows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct QueueGroup {
+    reason: QueueReason,
+    count: usize,
+    /// The first [`NAMED`] of them: `EURUSD 22/12`.
+    names: Vec<String>,
+    /// The one the group's button opens.
+    first: TradeKey,
+}
+
+/// The number of trades in the queue of the snapshot, and the queue grouped by why, in the order a
+/// trader works through it.
+fn queue_groups(snapshot: &Snapshot) -> (usize, Vec<QueueGroup>) {
     let queue = review::queue(snapshot.rows.iter().map(|row| (&row.trade, snapshot.journals.get(row.key()), row.r)));
-    let total = queue.len();
+    let titles: HashMap<&TradeKey, String> = snapshot
+        .rows
+        .iter()
+        .map(|row| (row.key(), format!("{} {}", row.trade.symbol, row.opened().format("%d/%m"))))
+        .collect();
     let groups = [QueueReason::NotJournalled, QueueReason::Flagged, QueueReason::LostMoreThanRisk]
         .into_iter()
         .filter_map(|reason| {
-            let keys: Vec<TradeKey> =
-                queue.iter().filter(|(_, reasons)| reasons.contains(&reason)).map(|(key, _)| key.clone()).collect();
-            (!keys.is_empty()).then_some((reason, keys))
+            let keys: Vec<&TradeKey> =
+                queue.iter().filter(|(_, reasons)| reasons.contains(&reason)).map(|(key, _)| key).collect();
+            let first = (*keys.first()?).clone();
+            let names = keys.iter().take(NAMED).filter_map(|key| titles.get(*key).cloned()).collect();
+            Some(QueueGroup { reason, count: keys.len(), names, first })
         })
         .collect();
-    (total, groups)
+    (queue.len(), groups)
 }
 
 fn queue_title(reason: QueueReason, count: usize) -> String {
@@ -982,6 +999,8 @@ fn queue_action(reason: QueueReason) -> String {
 
 fn queue_card() -> impl IntoElement {
     let store = store();
+    // A memo: a read that changes nothing here must not make the buttons again under a press.
+    let queue = computed(move || queue_groups(&store.snapshot()));
     view()
         .p_5()
         .gap_2()
@@ -990,14 +1009,8 @@ fn queue_card() -> impl IntoElement {
         .border_color(move || theme().border)
         .bg(move || theme().card)
         .child(dynamic(move || {
-            let snapshot = store.snapshot();
+            let (total, groups) = queue.get();
             untracked(|| {
-                let (total, groups) = queue_groups(&snapshot);
-                let titles: std::collections::HashMap<TradeKey, String> = snapshot
-                    .rows
-                    .iter()
-                    .map(|row| (row.key().clone(), format!("{} {}", row.trade.symbol, row.opened().format("%d/%m"))))
-                    .collect();
                 view()
                     .gap_2()
                     .child(
@@ -1015,20 +1028,16 @@ fn queue_card() -> impl IntoElement {
                     .when(groups.is_empty(), |v| {
                         v.child(text(t!("review.queue.empty")).text_sm().text_color(move || theme().muted_foreground))
                     })
-                    .children(groups.into_iter().map(|(reason, keys)| {
-                        let names: Vec<&str> =
-                            keys.iter().take(NAMED).filter_map(|k| titles.get(k).map(String::as_str)).collect();
-                        let more = keys.len().saturating_sub(NAMED);
+                    .children(groups.into_iter().map(|QueueGroup { reason, count, names, first }| {
+                        let more = count.saturating_sub(NAMED);
                         let detail = if more > 0 {
                             t!("review.queue.and_more", names = names.join(", "), more = more)
                         } else {
                             names.join(", ")
                         };
-                        let first = keys.first().cloned();
-                        queue_row(queue_title(reason, keys.len()), detail, queue_action(reason), move || {
-                            if let Some(key) = first.clone() {
-                                nav::leave(move || nav::show_trade(key));
-                            }
+                        queue_row(queue_title(reason, count), detail, queue_action(reason), move || {
+                            let key = first.clone();
+                            nav::leave(move || nav::show_trade(key));
                         })
                     }))
                     .into_element()
