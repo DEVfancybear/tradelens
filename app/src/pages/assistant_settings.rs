@@ -56,12 +56,29 @@ fn hint(line: impl IntoReactive<SharedString>) -> Text {
 
 pub(crate) fn assistant_card() -> impl IntoElement {
     let assistant = assistant();
-    let is_on = computed(move || assistant.is_on());
+    // `None` until the settings are read: there is no switch to press while what it says is not known.
+    let is_on = computed(move || assistant.config.with(|config| config.as_ref().map(|config| config.on)));
+    let is_known = computed(move || is_on.get().is_some());
     card_with_control(
         t!("assistant.title"),
         t!("assistant.on.hint"),
-        switch_control(t!("assistant.on"), move || is_on.get(), move |on| assistant.turn(Switch::from(on))),
-        dynamic(move || is_on.get().then(|| untracked(|| choices(assistant)))),
+        dynamic(move || {
+            is_known.get().then(|| {
+                untracked(|| {
+                    switch_control(
+                        t!("assistant.on"),
+                        move || is_on.get() == Some(true),
+                        move |on| assistant.turn(Switch::from(on)),
+                    )
+                })
+            })
+        }),
+        dynamic(move || match is_on.get() {
+            Some(true) => Some(untracked(|| choices(assistant).into_element())),
+            Some(false) => None,
+            // What kept them from being read, if anything did.
+            None => Some(untracked(|| notice_line(assistant).into_element())),
+        }),
     )
 }
 
@@ -333,4 +350,78 @@ fn notice_line(assistant: Assistant) -> impl IntoElement {
         };
         Some(view().pt_3().child(line))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use nsh_core::Size;
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+    use tradelens_core::db::Db;
+
+    use super::*;
+    use crate::{
+        i18n,
+        store::{self, writer},
+        ui::controls::provide_root_owner,
+    };
+
+    const WAIT: Duration = Duration::from_secs(30);
+    const SWITCH: &str = "label:Bật trợ lý AI";
+
+    /// The card, with what puts the settings back to not read yet, asks for the assistant then, and
+    /// stores something else after it.
+    #[component]
+    fn Harness() -> impl IntoElement {
+        crate::ui::theme::install();
+        i18n::install();
+        store::provide();
+        provide_root_owner();
+        crate::assistant::provide();
+        let assistant = assistant();
+        let read = stored(None::<Config>);
+        let marked = signal(false);
+        let write = writer();
+        i18n::translated(move || {
+            view()
+                .child(assistant_card())
+                .child(action("Chưa đọc", Variant::Secondary, move || {
+                    read.replace(assistant.config.get_untracked());
+                    assistant.config.set(None);
+                }))
+                .child(action("Bật sớm", Variant::Secondary, move || assistant.turn(Switch::On)))
+                .child(action("Ghi dấu", Variant::Secondary, move || {
+                    write.run(|db| db.set_setting("marker", "1"), move |_| marked.set(true));
+                }))
+                .child(action("Đọc xong", Variant::Secondary, move || assistant.config.set(read.get())))
+                .child(text(move || format!("dấu {}", marked.get())))
+        })
+    }
+
+    #[test]
+    fn the_switch_waits_for_the_settings_and_nothing_is_stored_before_they_are_read() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let config = EngineConfig {
+            viewport: Size::new(px(700.0), px(900.0)),
+            data_dir: Some(dir.path().to_path_buf()),
+            ..EngineConfig::new(Root::of::<Harness>())
+        };
+        let mut app = Headless::start(config).expect("the engine starts");
+        app.wait_for_within(SWITCH, WAIT).expect("the switch, once the settings are read");
+
+        app.press("role:button[Chưa đọc]").expect("as before the first read");
+        app.wait_for_gone(SWITCH, WAIT).expect("no switch to press while what it says is not known");
+        app.press("role:button[Bật sớm]").expect("asked for too early");
+        app.press("role:button[Ghi dấu]").expect("a write after it");
+        app.wait_for_within("dấu true", WAIT).expect("the later write is done");
+        let db = Db::open(dir.path().join("tradelens.db")).expect("opens");
+        assert_eq!(db.setting("ai.on").expect("reads"), None, "not stored as on while the screen says off");
+
+        app.press("role:button[Đọc xong]").expect("the settings are read");
+        app.wait_for_within(SWITCH, WAIT).expect("the switch is back");
+        app.press(SWITCH).expect("on");
+        app.wait_for_within("Dịch vụ trả lời", WAIT).expect("now it turns on");
+    }
 }

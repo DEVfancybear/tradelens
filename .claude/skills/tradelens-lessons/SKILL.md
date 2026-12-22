@@ -194,6 +194,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** "Thêm lệnh" opened before the accounts were read put the empty list's fallback, the account of hand-entered trades, in the account choice, and the trade was filed there. Found as a flaky `a_price_typed_with_five_decimals…` under a loaded quality gate.
 - **Check:** `a_form_opened_before_the_accounts_are_read_files_the_trade_under_the_first_one` and `an_account_the_trader_picked_stays_when_the_accounts_are_read_again` (`app/tests/trade_editing.rs`).
 
+### 2.6 A setting that is not read yet has no control to press
+- **Rule:** settings kept in a signal that starts as `None` (`Assistant::config`) show their switch only once they are read, and the function that changes them stores nothing while they are `None`. After a restore they are `None` again until the new database is read. Settings read once need this; those read again after each write (`update.rs`, the pages' `query`) put themselves right.
+- **Why:** "Bật trợ lý AI" was on screen, off, before the settings were read. A press then stored `ai.on = 1`, changed nothing on screen, and the read under way left it off: the assistant looked off and came back on at the next start. It showed as one failure of `the_shortcuts_stand_on_the_right_once_the_assistant_has_its_choices` on a loaded gate, after passing many times: a test that fails once is read, not run again.
+- **Check:** `the_switch_waits_for_the_settings_and_nothing_is_stored_before_they_are_read` (`app/src/pages/assistant_settings.rs`).
+
 ## 3. Headless tests
 
 - **Waiting:**

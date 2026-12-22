@@ -261,6 +261,8 @@ impl Assistant {
     }
 
     fn read_settings(self) {
+        // After a restore, those read before are another database's.
+        self.config.set(None);
         self.owner.run(move || {
             self.store.read(Config::read, move |read| match read {
                 Ok(config) => {
@@ -302,8 +304,12 @@ impl Assistant {
         Some((config.env, session))
     }
 
-    /// Changes the settings here at once, and stores `key`.
+    /// Changes the settings here at once, and stores `key`. Nothing before they are read: the read under
+    /// way would put back on screen what is no longer stored.
     fn choose(self, key: String, value: impl Into<String>, change: impl FnOnce(&mut Config)) {
+        if self.config.with_untracked(Option::is_none) {
+            return;
+        }
         self.config.update(|config| {
             if let Some(config) = config {
                 change(config);
