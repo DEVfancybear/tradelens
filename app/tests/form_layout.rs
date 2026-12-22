@@ -466,6 +466,9 @@ fn card_of<'a>(nodes: &'a [LayoutNode], title: &str) -> &'a LayoutNode {
     nodes.iter().find(|n| n.id == heading.parent).unwrap_or_else(|| panic!("the box of {title:?}"))
 }
 
+/// The height of one line of the data file's path on Settings (`text_xs`).
+const PATH_LINE: f32 = 16.0;
+
 #[test]
 fn the_settings_columns_are_balanced_and_fit_a_maximised_window_without_scrolling() {
     let fixture = Fixture::new();
@@ -488,6 +491,13 @@ fn the_settings_columns_are_balanced_and_fit_a_maximised_window_without_scrollin
         let (left_x, left_end) = column(&["Giao diện", "Thời gian & ngôn ngữ", "Phím tắt"]);
         let (right_x, right_end) = column(&["Dữ liệu", "Tuỳ biến form", "Về TradeLens"]);
         assert!(right_x > left_x + 400.0, "{width}x{height}: two columns side by side");
+        // How many lines the data file's path takes is the machine's (one under Linux's `/tmp`, two in
+        // Windows' temporary folder): it counts as two everywhere, as a trader's own folder takes.
+        let path = nodes
+            .iter()
+            .find(|n| n.text.as_ref().is_some_and(|t| t.text.text.contains("tradelens.db")))
+            .expect("the data file's path");
+        let right_end = right_end - path.bounds.size.height.0 + 2.0 * PATH_LINE;
         // The default window breaks two more lines on the left; that much is nothing to move a card for.
         let apart = if fits { 120.0 } else { 140.0 };
         assert!(
