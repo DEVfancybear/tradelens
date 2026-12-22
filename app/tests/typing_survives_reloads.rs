@@ -84,7 +84,7 @@ fn start(fixture: &Fixture) -> Headless {
 
 fn open_page(app: &mut Headless, row: &str, marker: &str) {
     app.press(&format!("role:button[{row}]")).expect("the sidebar row is a button");
-    app.wait_for(marker).expect("the page opens");
+    app.wait_for_within(marker, WAIT).expect("the page opens");
 }
 
 fn account(db: &mut Db) -> i64 {
@@ -169,7 +169,7 @@ fn the_plan_the_review_and_a_property_of_the_day_keep_their_typing() {
     db.save_field_def(&text_property(FieldScope::Day, "sleep", "Giấc ngủ")).expect("a day property");
     let mut app = start(&fixture);
     open_page(&mut app, "Nhật ký ngày", "Kế hoạch và tổng kết");
-    app.wait_for("label:Kế hoạch ngày").expect("the day is read and the form is there");
+    app.wait_for_within("label:Kế hoạch ngày", WAIT).expect("the day is read and the form is there");
 
     type_through_reloads(&mut app, "label:Kế hoạch ngày", &["cho", "tin", "moi"]);
     type_through_reloads(&mut app, "label:Tổng kết cuối ngày", &["giu", "ky", "luat"]);
@@ -197,7 +197,7 @@ fn the_notes_a_property_and_the_setup_of_a_trade_keep_their_typing() {
     let mut app = start(&fixture);
     open_page(&mut app, "Lệnh", "role:button[Mở nhật ký lệnh EURUSD]");
     app.press("role:button[Mở nhật ký lệnh EURUSD] >> nth=0").expect("the trade opens");
-    app.wait_for("label:Ghi chú").expect("the journal form shows");
+    app.wait_for_within("label:Ghi chú", WAIT).expect("the journal form shows");
 
     type_through_reloads(&mut app, "label:Ghi chú", &["vao", "som", "qua"]);
     type_through_reloads(&mut app, "label:Khung vào lệnh", &["m", "15"]);
@@ -221,8 +221,8 @@ fn the_toggles_and_boxes_of_a_trades_form_are_not_made_again_when_the_data_reads
     let mut app = start(&fixture);
     open_page(&mut app, "Lệnh", "role:button[Mở nhật ký lệnh EURUSD]");
     app.press("role:button[Mở nhật ký lệnh EURUSD] >> nth=0").expect("the trade opens");
-    app.wait_for("role:button[Tag: Tin tức]").expect("the tags show");
-    app.wait_for("label:Checklist trước lệnh: Cung chieu H4").expect("the checklist shows");
+    app.wait_for_within("role:button[Tag: Tin tức]", WAIT).expect("the tags show");
+    app.wait_for_within("label:Checklist trước lệnh: Cung chieu H4", WAIT).expect("the checklist shows");
 
     // A control made again is another node, and has lost the keyboard focus the trader gave it.
     let controls =
@@ -241,7 +241,7 @@ fn the_form_of_a_playbook_keeps_its_typing() {
     let mut app = start(&fixture);
     open_page(&mut app, "Playbook", "Playbook của bạn");
     app.press("role:button[Thêm playbook]").expect("the add button");
-    app.wait_for("label:Tên playbook").expect("the form opens");
+    app.wait_for_within("label:Tên playbook", WAIT).expect("the form opens");
 
     type_through_reloads(&mut app, "label:Tên playbook", &["pull", "back", "ema"]);
     type_through_reloads(&mut app, "label:Mô tả", &["gia", "cham", "ema"]);
@@ -249,8 +249,10 @@ fn the_form_of_a_playbook_keeps_its_typing() {
     type_through_reloads(&mut app, "label:Risk mặc định", &["1", "2"]);
     type_through_reloads(&mut app, "label:Huỷ setup khi", &["tin", "do"]);
     app.press("role:button[Thêm điều kiện vào]").expect("a rule is added");
+    app.wait_for_within("label:Điều kiện vào 1", WAIT).expect("the rule's field shows");
     type_through_reloads(&mut app, "label:Điều kiện vào 1", &["gia", "cham", "ema"]);
     app.press("role:button[Thêm mục checklist]").expect("a checklist item is added");
+    app.wait_for_within("label:Mục checklist 1", WAIT).expect("the item's field shows");
     type_through_reloads(&mut app, "label:Mục checklist 1", &["co", "can"]);
 
     app.press("role:button[Lưu]").expect("saves");
@@ -269,7 +271,7 @@ fn the_form_of_a_missed_trade_keeps_its_typing() {
     let fixture = Fixture::new();
     let mut app = start(&fixture);
     open_page(&mut app, "Lệnh bỏ lỡ", "Ghi lệnh bỏ lỡ");
-    app.wait_for("label:Symbol").expect("the form shows");
+    app.wait_for_within("label:Symbol", WAIT).expect("the form shows");
 
     type_through_reloads(&mut app, "label:Symbol", &["xau", "usd"]);
     type_through_reloads(&mut app, "label:Ghi chú", &["do", "dua", "qua"]);
@@ -291,13 +293,14 @@ fn the_answers_of_a_review_and_the_questions_of_its_template_keep_their_typing()
     let fixture = Fixture::new();
     let mut app = start(&fixture);
     open_page(&mut app, "Tổng kết & xem lại", "Câu hỏi tổng kết");
-    app.wait_for("label:3 điều làm tốt tuần này").expect("the questions show");
+    app.wait_for_within("label:3 điều làm tốt tuần này", WAIT).expect("the questions show");
 
     type_through_reloads(&mut app, "label:3 điều làm tốt tuần này", &["cho", "retest", "dung"]);
     type_through_reloads(&mut app, "label:Thêm câu hỏi", &["cau", "moi"]);
 
+    app.wait_for_within("role:button[Sửa mẫu Tổng kết tháng]", WAIT).expect("the page is read");
     app.press("role:button[Sửa mẫu Tổng kết tháng]").expect("the template opens");
-    app.wait_for("label:Câu hỏi 1").expect("its questions show");
+    app.wait_for_within("label:Câu hỏi 1", WAIT).expect("its questions show");
     type_through_reloads(&mut app, "label:Câu hỏi 1", &["diem", "vao", "tot"]);
 }
 
@@ -306,7 +309,7 @@ fn a_review_stored_elsewhere_while_its_answers_are_typed_does_not_take_the_typin
     let fixture = Fixture::new();
     let mut app = start(&fixture);
     open_page(&mut app, "Tổng kết & xem lại", "Câu hỏi tổng kết");
-    app.wait_for("label:3 điều làm tốt tuần này").expect("the questions show");
+    app.wait_for_within("label:3 điều làm tốt tuần này", WAIT).expect("the questions show");
 
     // Another window (or another device's sync) stores this week's review while the trader writes.
     // No account is known, so the page counts the week on the machine's own clock.
@@ -332,10 +335,10 @@ fn the_rules_the_details_and_the_checklists_of_an_account_keep_their_typing() {
     db.save_checklist(None, &[ChecklistItem { id: 0, text: "Cung chieu H4".into() }]).expect("a checklist");
     let mut app = start(&fixture);
     open_page(&mut app, "Tài khoản & kỷ luật", "Quy tắc kỷ luật");
-    app.wait_for("Cung chieu H4").expect("the checklist shows");
+    app.wait_for_within("Cung chieu H4", WAIT).expect("the checklist shows");
 
     app.press("label:Lỗ tối đa trong ngày").expect("the loss rule's switch");
-    app.wait_for("label:Lỗ tối đa trong ngày: giá trị").expect("the limit shows");
+    app.wait_for_within("label:Lỗ tối đa trong ngày: giá trị", WAIT).expect("the limit shows");
     type_through_reloads(&mut app, "label:Lỗ tối đa trong ngày: giá trị", &["1", "2", "3"]);
     type_through_reloads(&mut app, "label:Tên hiển thị", &["tai", "khoan", "chinh"]);
     type_through_reloads(&mut app, "label:Broker", &["ex", "ness"]);
@@ -356,7 +359,7 @@ fn leaving_a_checklist_item_for_the_next_one_does_not_take_the_next_one_away() {
     .expect("a checklist");
     let mut app = start(&fixture);
     open_page(&mut app, "Tài khoản & kỷ luật", "Quy tắc kỷ luật");
-    app.wait_for("Hai").expect("the checklist shows");
+    app.wait_for_within("Hai", WAIT).expect("the checklist shows");
 
     // Leaving the first item keeps its new name, which changes the list the rows are drawn from.
     app.type_text("label:Checklist dùng chung: mục 1", "a").expect("renames the first");
@@ -383,10 +386,12 @@ fn renaming_a_property_in_the_form_editor_keeps_its_typing() {
     let mut app = start(&fixture);
     open_page(&mut app, "Lệnh", "role:button[Mở nhật ký lệnh EURUSD]");
     app.press("role:button[Mở nhật ký lệnh EURUSD] >> nth=0").expect("the trade opens");
+    app.wait_for_within("role:button[Tuỳ biến form]", WAIT).expect("the page is read");
     app.press("role:button[Tuỳ biến form]").expect("the link to the form editor");
-    app.wait_for("Tuỳ biến form nhập liệu").expect("the editor opens");
+    app.wait_for_within("Tuỳ biến form nhập liệu", WAIT).expect("the editor opens");
+    app.wait_for_within("role:button[Sửa thuộc tính Khung vào lệnh]", WAIT).expect("the page is read");
     app.press("role:button[Sửa thuộc tính Khung vào lệnh]").expect("the property is picked");
-    app.wait_for("label:Tên thuộc tính").expect("its panel shows");
+    app.wait_for_within("label:Tên thuộc tính", WAIT).expect("its panel shows");
 
     type_through_reloads(&mut app, "label:Tên thuộc tính", &["moi", "ten"]);
 
@@ -417,8 +422,9 @@ fn leaving_an_option_of_a_property_for_the_next_one_does_not_take_the_next_one_a
     app.press("role:button[Mở nhật ký lệnh EURUSD] >> nth=0").expect("the trade opens");
 
     // In the popover of the property on the trade's own page ...
+    app.wait_for_within("role:button[Sửa thuộc tính Khung]", WAIT).expect("the page is read");
     app.press("role:button[Sửa thuộc tính Khung]").expect("the property's popover");
-    app.wait_for("label:Tên lựa chọn Cb").expect("its options show");
+    app.wait_for_within("label:Tên lựa chọn Cb", WAIT).expect("its options show");
     app.type_text("label:Tên lựa chọn Ca", "1").expect("renames the first");
     type_through_reloads(&mut app, "label:Tên lựa chọn Cb", &["2", "3"]);
     app.submit("label:Tên lựa chọn Cb").expect("Enter keeps it");
@@ -440,9 +446,11 @@ fn typing_the_top_of_a_scale_in_the_form_editor_is_not_cut_short_by_the_edit_it_
     let mut app = start(&fixture);
     open_page(&mut app, "Lệnh", "role:button[Mở nhật ký lệnh EURUSD]");
     app.press("role:button[Mở nhật ký lệnh EURUSD] >> nth=0").expect("the trade opens");
+    app.wait_for_within("role:button[Tuỳ biến form]", WAIT).expect("the page is read");
     app.press("role:button[Tuỳ biến form]").expect("the link to the form editor");
+    app.wait_for_within("role:button[Sửa thuộc tính Mức]", WAIT).expect("the page is read");
     app.press("role:button[Sửa thuộc tính Mức]").expect("the property is picked");
-    app.wait_for("label:Điểm tối đa").expect("its limit shows");
+    app.wait_for_within("label:Điểm tối đa", WAIT).expect("its limit shows");
 
     // Every digit is an edit of the property, which is read back before the next one comes.
     app.clear("label:Điểm tối đa").expect("clears the limit");
@@ -462,7 +470,7 @@ fn the_result_in_r_of_a_new_trade_keeps_its_typing() {
     app.press("role:button[Thêm lệnh]").expect("the add button");
     app.wait_for_within("Nhập lệnh & nhật ký thủ công", WAIT).expect("the form opens");
     // The account keeps its trades in R: the result leads, once the data says so.
-    app.wait_for("text:/^Nhật ký ghi bằng R/").expect("the form leads with R");
+    app.wait_for_within("text:/^Nhật ký ghi bằng R/", WAIT).expect("the form leads with R");
 
     type_through_reloads(&mut app, "label:Kết quả (R)", &["1", "2", "5"]);
     type_through_reloads(&mut app, "label:Symbol", &["eur", "usd"]);
@@ -479,7 +487,7 @@ fn the_search_box_keeps_its_typing() {
     with_money(&mut db, account, "EURUSD");
     let mut app = start(&fixture);
     app.press("role:button[Mở tìm kiếm]").expect("the search opens");
-    app.wait_for("label:Tìm trong nhật ký").expect("the field shows");
+    app.wait_for_within("label:Tìm trong nhật ký", WAIT).expect("the field shows");
 
     type_through_reloads(&mut app, "label:Tìm trong nhật ký", &["eur", "usd"]);
     reload(&mut app);
