@@ -30,7 +30,7 @@ fn typed(symbol: &str, open: &str, close: &str) -> ManualTrade {
         volume: Some(0.5),
         open_time: time(open),
         open_price: Some(1.0850),
-        close_time: time(close),
+        close_time: Some(time(close)),
         close_price: Some(1.08505),
         date_only: false,
         sl: 1.0830,
@@ -149,7 +149,7 @@ fn a_trade_the_trader_typed_is_edited_and_shows_its_new_facts_everywhere() {
     });
     let stored = db.manual_trade(&key).expect("reads").expect("still the trader's trade");
     assert_eq!(stored.close_price, Some(1.0910));
-    assert_eq!(tradelens_core::time::naive(stored.close_time).format("%H:%M").to_string(), "11:30");
+    assert_eq!(tradelens_core::time::naive(stored.close_time.expect("closed")).format("%H:%M").to_string(), "11:30");
     assert_eq!(db.deals(None).expect("deals").iter().map(|(_, d)| d.ticket).collect::<Vec<_>>(), tickets);
     assert_eq!(db.journal(&key).expect("reads").map(|j| j.notes).as_deref(), Some("vào theo trend"));
 
@@ -385,7 +385,7 @@ fn the_figures_of_the_list_fit_their_columns_and_their_titles() {
         &ManualTrade {
             volume: Some(12.5),
             open_time: time("2026.11.19 08:00:00"),
-            close_time: time("2026.11.19 20:30:00"),
+            close_time: Some(time("2026.11.19 20:30:00")),
             profit: Some(12_345.67),
             result_r: Some(12.5),
             ..typed("EURUSD", "2026.11.19 08:00:00", "2026.11.19 20:30:00")

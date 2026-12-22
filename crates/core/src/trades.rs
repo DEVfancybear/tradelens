@@ -57,6 +57,7 @@ impl Building {
         self.trade.volume = self.trade.volume.max(self.open_volume);
         self.trade.open_price = self.entry_value / self.entry_volume.max(EPS);
         self.add_costs(deal);
+        self.trade.gaps = self.trade.gaps.with(deal.gaps);
         if let Some(risk) = deal.risk.filter(|r| *r > 0.0) {
             self.trade.risk = Some(self.trade.risk.unwrap_or(0.0) + risk);
         }
@@ -73,10 +74,16 @@ impl Building {
         self.trade.commission += deal.commission;
         self.trade.swap += deal.swap;
         self.trade.fee += deal.fee;
-        self.trade.gaps = self.trade.gaps.with(deal.gaps);
     }
 
+    /// Books an exit of `volume`. A trade the trader keeps has one exit, which closes all of it, and its
+    /// entry says its lot, stop and target: after two devices changed it apart, the exit may still have
+    /// the older ones.
     fn exited(&mut self, deal: &Deal, volume: f64, profit: f64) {
+        let own = self.trade.manual;
+        let volume = if own { self.open_volume } else { volume };
+        self.trade.gaps =
+            if own { self.trade.gaps.closed_by(self.trade.open_price, deal) } else { self.trade.gaps.with(deal.gaps) };
         self.open_volume = (self.open_volume - volume).max(0.0);
         self.exit_value += deal.price * volume;
         self.exit_volume += volume;
@@ -88,10 +95,10 @@ impl Building {
         if self.open_volume <= EPS {
             self.trade.close_time = Some(deal.time_msc);
         }
-        if deal.sl > 0.0 {
+        if deal.sl > 0.0 && !own {
             self.trade.sl = deal.sl;
         }
-        if deal.tp > 0.0 {
+        if deal.tp > 0.0 && !own {
             self.trade.tp = deal.tp;
         }
     }

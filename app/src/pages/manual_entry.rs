@@ -223,7 +223,7 @@ fn build_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Proble
         volume,
         open_time,
         open_price,
-        close_time,
+        close_time: Some(close_time),
         close_price,
         date_only,
         sl: input.sl.unwrap_or(0.0),
@@ -269,7 +269,7 @@ fn computed_line(input: &TradeInput, zone: Zone, currency: &str) -> String {
         volume: None,
         open_time: 0,
         open_price: input.open_price.filter(|p| *p > 0.0),
-        close_time: 0,
+        close_time: Some(0),
         close_price: input.close_price.filter(|p| *p > 0.0),
         date_only: false,
         sl: input.sl.unwrap_or(0.0),
@@ -370,7 +370,7 @@ impl Inputs {
             symbol: signal(trade.symbol.clone()),
             side: signal(trade.side),
             opened: Moment::new(moment(trade.open_time)),
-            closed: Moment::new(moment(trade.close_time)),
+            closed: Moment::new(moment(trade.close_time.unwrap_or(trade.open_time))),
             volume: signal(trade.volume),
             open_price: signal(trade.open_price),
             close_price: signal(trade.close_price),
@@ -1069,7 +1069,7 @@ mod tests {
             assert_eq!(trade.side, Side::Short);
             assert_eq!(trade.tp, 0.0, "a level left empty is 0, which means none");
             assert_eq!(trade.swap, 0.0);
-            assert_eq!((trade.close_time - trade.open_time) / 60_000, 95);
+            assert_eq!(trade.close_time.map(|at| (at - trade.open_time) / 60_000), Some(95));
             assert_eq!(trade.result_r, None, "the R is read from the stop, not stored, unless the trader typed one");
             assert_eq!(
                 computed_line(&input(), zone(Lead::Money), "USD"),
@@ -1227,7 +1227,11 @@ mod tests {
             for lead in [Lead::Money, Lead::R] {
                 let trade = build_trade(&empty, zone(lead)).expect("nothing is required");
                 assert_eq!(trade.symbol, "");
-                assert_eq!((trade.open_time, trade.close_time), (midnight(25), midnight(25)), "today, on {lead:?}");
+                assert_eq!(
+                    (trade.open_time, trade.close_time),
+                    (midnight(25), Some(midnight(25))),
+                    "today, on {lead:?}"
+                );
                 assert!(trade.date_only, "no time of day was typed");
                 assert_eq!((trade.volume, trade.profit, trade.result_r), (None, None, None));
             }
@@ -1239,13 +1243,17 @@ mod tests {
         in_vietnamese(|| {
             let only_opened = TradeInput { closed: MomentValue::default(), ..input() };
             let trade = build_trade(&only_opened, zone(Lead::Money)).expect("valid");
-            assert_eq!(trade.close_time, trade.open_time, "closed when it opened, until the trader says otherwise");
+            assert_eq!(
+                trade.close_time,
+                Some(trade.open_time),
+                "closed when it opened, until the trader says otherwise"
+            );
             assert!(!trade.date_only, "the time of day typed is kept");
 
             let only_closed_day =
                 TradeInput { opened: MomentValue::default(), closed: MomentValue::of_day(day(21)), ..input() };
             let trade = build_trade(&only_closed_day, zone(Lead::Money)).expect("valid");
-            assert_eq!((trade.open_time, trade.close_time), (midnight(21), midnight(21)));
+            assert_eq!((trade.open_time, trade.close_time), (midnight(21), Some(midnight(21))));
             assert!(trade.date_only, "a day with no time is kept by its day");
         });
     }

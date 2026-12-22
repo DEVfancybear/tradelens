@@ -272,7 +272,7 @@ fn manual(side: Side, open: &str, close: &str) -> ManualTrade {
         volume: Some(0.5),
         open_time: parse_mt5_time(open).expect("fixture times parse"),
         open_price: Some(1.1000),
-        close_time: parse_mt5_time(close).expect("fixture times parse"),
+        close_time: Some(parse_mt5_time(close).expect("fixture times parse")),
         close_price: Some(1.1040),
         date_only: false,
         sl: 1.0980,

@@ -112,6 +112,11 @@ fn tombstone(conn: &Connection, kind: &str, key: &str) -> Result<Option<Tombston
     row.map(|(stamp, data)| Ok(Tombstone { stamp, data: serde_json::from_str(&data)? })).transpose()
 }
 
+/// Whether the entity `key` was deleted, here or on another device.
+pub(super) fn was_deleted(conn: &Connection, kind: &str, key: &str) -> Result<bool> {
+    Ok(tombstone(conn, kind, key)?.is_some())
+}
+
 // --- logging local writes ----------------------------------------------------------------
 
 /// The time a local write of the entity is stamped with: now, but later than anything the

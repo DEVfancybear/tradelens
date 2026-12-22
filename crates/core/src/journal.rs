@@ -59,7 +59,7 @@ pub fn review(plan: &EntryPlan, trade: &Trade) -> PlanReview {
         Side::Long => actual - planned,
         Side::Short => planned - actual,
     };
-    let entry_slippage = plan.entry.map(|planned| worse(trade.open_price, planned));
+    let entry_slippage = plan.entry.filter(|_| trade.entry_known()).map(|planned| worse(trade.open_price, planned));
     let (stop_moved, stop_widened) = match plan.stop_loss {
         Some(planned) if trade.sl > 0.0 && (trade.sl - planned).abs() > f64::EPSILON => {
             let widened = match trade.side {
@@ -70,7 +70,8 @@ pub fn review(plan: &EntryPlan, trade: &Trade) -> PlanReview {
         }
         _ => (false, false),
     };
-    let realised_r = match (plan.entry, plan.stop_loss, trade.close_price) {
+    // A price that is not known is stored as 0: no price to measure a move from.
+    let realised_r = match (plan.entry, plan.stop_loss, trade.close_price.filter(|_| trade.prices_known())) {
         (Some(entry), Some(sl), Some(close)) if (entry - sl).abs() > f64::EPSILON => {
             let moved = match trade.side {
                 Side::Long => close - trade.open_price,
@@ -107,7 +108,7 @@ pub fn exit_reason_of_deal(reason: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::TradeKey;
+    use crate::model::{Gaps, TradeKey};
 
     fn trade(side: Side, open: f64, close: f64, sl: f64) -> Trade {
         Trade {
@@ -127,7 +128,7 @@ mod tests {
             profit: 0.0,
             risk: None,
             result_r: None,
-            gaps: crate::model::Gaps::NONE,
+            gaps: Gaps::NONE,
             magic: 0,
             comment: String::new(),
             manual: false,
@@ -149,6 +150,16 @@ mod tests {
         assert!(got.stop_moved && got.stop_widened);
         assert!((got.realised_r.expect("planned stop") - 2.0).abs() < 1e-9);
         assert!(got.written_before_close);
+    }
+
+    #[test]
+    fn a_price_that_is_not_known_is_not_measured_against_the_plan() {
+        let plan = EntryPlan { entry: Some(1.085), stop_loss: Some(1.083), ..EntryPlan::default() };
+        let unknown = |open: f64, close: f64| Trade { gaps: Gaps::PRICE, ..trade(Side::Long, open, close, 1.083) };
+        let without_exit = review(&plan, &unknown(1.085, 0.0));
+        assert_eq!((without_exit.entry_slippage, without_exit.realised_r), (Some(0.0), None));
+        let without_entry = review(&plan, &unknown(0.0, 1.089));
+        assert_eq!((without_entry.entry_slippage, without_entry.realised_r), (None, None));
     }
 
     #[test]

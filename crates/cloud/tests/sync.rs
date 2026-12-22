@@ -325,7 +325,7 @@ fn typed() -> ManualTrade {
         volume: Some(0.5),
         open_time: 1_763_000_000_000,
         open_price: Some(1.0850),
-        close_time: 1_763_003_600_000,
+        close_time: Some(1_763_003_600_000),
         close_price: Some(1.0905),
         date_only: false,
         sl: 1.0830,
