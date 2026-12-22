@@ -357,14 +357,14 @@ pub fn sign_in(
     let state = random_token(16)?;
     open_browser(&authorize_url(client, &redirect_uri, &state, &pkce_challenge(&verifier)));
 
-    let code = wait_for_code(&listener, &state, options)?;
+    let redirect = wait_for_redirect(&listener, &state, options)?;
     let http = Http::default();
     let (tokens, granted) = exchange_granted(
         &http,
         client,
         &[
             ("grant_type", "authorization_code"),
-            ("code", &code),
+            ("code", redirect.code()),
             ("code_verifier", &verifier),
             ("redirect_uri", &redirect_uri),
         ],
@@ -603,7 +603,34 @@ fn query_of(request_line: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn wait_for_code(listener: &TcpListener, state: &str, options: &SignInOptions) -> crate::Result<String> {
+/// What the browser brought back: the parameters of the redirect, a code among them.
+#[derive(Debug)]
+pub(crate) struct Redirect {
+    code: String,
+    params: Vec<(String, String)>,
+}
+
+impl Redirect {
+    pub(crate) fn code(&self) -> &str {
+        &self.code
+    }
+
+    pub(crate) fn get(&self, name: &str) -> Option<&str> {
+        self.params.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str()).filter(|value| !value.is_empty())
+    }
+}
+
+/// Waits for the browser to come back to `listener` with a code and our `state`.
+///
+/// # Errors
+///
+/// [`CloudError::Cancelled`] when the user cancels, here or on the consent page; [`CloudError::Auth`]
+/// when the provider refuses or the wait times out; [`CloudError::Network`] when the port fails.
+pub(crate) fn wait_for_redirect(
+    listener: &TcpListener,
+    state: &str,
+    options: &SignInOptions,
+) -> crate::Result<Redirect> {
     let deadline = Instant::now() + options.timeout;
     loop {
         if options.cancel.load(Ordering::Relaxed) {
@@ -654,7 +681,7 @@ fn wait_for_code(listener: &TcpListener, state: &str, options: &SignInOptions) -
                 "200 OK",
                 &page(&crate::tr!("cloud.auth.page.success.title"), &crate::tr!("cloud.auth.page.success.body")),
             );
-            return Ok(code);
+            return Ok(Redirect { code, params });
         }
         respond(
             stream,

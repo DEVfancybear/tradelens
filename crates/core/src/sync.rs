@@ -211,11 +211,12 @@ pub fn split_key(key: &str) -> Vec<String> {
 
 /// A setting that belongs to this device and never syncs: the device's id and the sync's own
 /// bookkeeping (`sync.`), device identity and window state (`device.`, `window.`), the data
-/// folder, the colour scheme (each machine follows its own), the old bridge's port and
+/// folder, the colour scheme (each machine follows its own), the old bridge's port, what the AI
+/// assistant may use (`ai.`: agreeing to send data on one machine is not agreeing on another) and
 /// anything under `cloud.`.
 pub fn is_device_local(key: &str) -> bool {
     const KEYS: [&str; 3] = ["appearance", "data_dir", "data_folder"];
-    const PREFIXES: [&str; 6] = ["sync.", "device.", "window.", "bridge.", "cloud.", "news."];
+    const PREFIXES: [&str; 7] = ["sync.", "device.", "window.", "bridge.", "cloud.", "news.", "ai."];
     KEYS.contains(&key) || PREFIXES.iter().any(|prefix| key.starts_with(prefix))
 }
 
@@ -531,7 +532,7 @@ mod tests {
 
     #[test]
     fn device_local_settings_do_not_sync() {
-        for key in ["sync.device_id", "appearance", "window.size", "data_dir", "bridge.port", "news.url"] {
+        for key in ["sync.device_id", "appearance", "window.size", "data_dir", "bridge.port", "news.url", "ai.on"] {
             assert!(is_device_local(key), "{key}");
         }
         for key in ["time_display", "review.template.week"] {

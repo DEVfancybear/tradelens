@@ -33,7 +33,7 @@ pub(crate) fn now() -> i64 {
         .expect("fits")
 }
 
-fn params_of(url: &str) -> HashMap<String, String> {
+pub(crate) fn params_of(url: &str) -> HashMap<String, String> {
     let query = url.split_once('?').expect("a query").1;
     query
         .split('&')
@@ -50,7 +50,7 @@ fn params_of(url: &str) -> HashMap<String, String> {
 /// The headers follow the request line after a pause, and the reply is read only after another, so
 /// a listener that answers (and closes) on the first line leaves unread input behind and the OS
 /// resets the connection before this side has read the page.
-fn visit(redirect_uri: &str, path_and_query: &str) -> String {
+pub(crate) fn visit(redirect_uri: &str, path_and_query: &str) -> String {
     const PAUSE: Duration = Duration::from_millis(150);
     let address = redirect_uri.trim_start_matches("http://");
     let mut stream = TcpStream::connect(address).expect("the loopback listener is up");
@@ -82,7 +82,7 @@ fn provider_mock() -> Mock {
     })
 }
 
-fn quick() -> SignInOptions {
+pub(crate) fn quick() -> SignInOptions {
     SignInOptions { timeout: Duration::from_secs(20), ..SignInOptions::default() }
 }
 

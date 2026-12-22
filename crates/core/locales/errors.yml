@@ -59,6 +59,18 @@ core.manual.money_must_be_numbers:
 core.manual.close_before_open:
   vi: "thời gian ra phải sau thời gian vào"
   en: "the exit time must be after the entry time"
+core.manual.open_has_no_result:
+  vi: "lệnh đang mở thì chưa có giá ra và kết quả"
+  en: "a trade still open has no exit price and no result yet"
+core.assistant.changed_since:
+  vi: "không hoàn tác được: nội dung này đã được sửa hoặc xoá sau đó"
+  en: "cannot undo: this has been changed or deleted since"
+core.assistant.place_of_shares:
+  vi: "Cài đặt → Trợ lý AI"
+  en: "Settings → AI assistant"
+core.assistant.not_the_same:
+  vi: "chưa xoá gì: có lệnh đã được sửa sau khi trợ lý hỏi. Nhờ trợ lý xoá lại để xem đúng lệnh"
+  en: "nothing was deleted: a trade has been edited since the assistant asked. Ask it to delete again to see the right one"
 core.manual.not_found:
   vi: "không tìm thấy lệnh"
   en: "the trade was not found"
