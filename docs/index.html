@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TradeLens — Nhật ký giao dịch MT5</title>
-<meta name="description" content="TradeLens là nhật ký giao dịch MetaTrader 5 chạy trên máy tính: nhập lệnh, ghi nhật ký, phân tích và giữ kỷ luật. Dữ liệu nằm trên máy bạn. A desktop trading journal for MetaTrader 5.">
+<meta name="description" content="TradeLens là nhật ký giao dịch MetaTrader 5 cho Windows và macOS: lệnh tự vào nhật ký, phân tích, giữ kỷ luật, có trợ lý AI đọc ảnh chart. Dữ liệu nằm trên máy bạn. A desktop trading journal for MetaTrader 5.">
 <meta property="og:title" content="TradeLens — Nhật ký giao dịch MT5 / MT5 trading journal">
-<meta property="og:description" content="Nhập lệnh MT5, ghi nhật ký, phân tích theo setup và giữ kỷ luật. Dữ liệu nằm trên máy bạn.">
-<meta property="og:image" content="design/screenshots/dashboard.png">
+<meta property="og:description" content="Lệnh MT5 tự vào nhật ký, phân tích theo setup, giữ kỷ luật, có trợ lý AI đọc ảnh chart. Dữ liệu nằm trên máy bạn.">
+<meta property="og:image" content="https://devfancybear.github.io/tradelens/assets/screens/overview-vi.png">
 <meta name="theme-color" content="#0b0e14">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -224,7 +224,7 @@
   .tab:hover { color: var(--fg); }
   .tab[aria-selected="true"] { background: var(--card-2); color: var(--fg); box-shadow: 0 0 0 1px var(--border) inset; }
   .tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-  .shot { position: relative; aspect-ratio: 4 / 3; background: var(--bg); }
+  .shot { position: relative; aspect-ratio: 16 / 10; background: var(--bg); }
   .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: 0; transition: opacity .45s ease; }
   .shot img.on { opacity: 1; }
   .caption { text-align: center; color: var(--muted); font-size: 15px; margin-top: 18px; min-height: 24px; }
@@ -355,7 +355,7 @@
     .sub { font-size: 16px; }
     /* Tabs scroll sideways instead of stacking into a block of buttons. */
     .tabs {
-      flex-wrap: nowrap; justify-content: flex-start; width: auto; overflow-x: auto;
+      flex-wrap: nowrap; justify-content: flex-start; width: auto; max-width: none; overflow-x: auto;
       margin: 28px -16px 18px; padding: 5px 16px; border-radius: 0; border-inline: 0;
       scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity;
     }
@@ -379,6 +379,7 @@
   }
   @media (max-width: 380px) {
     .wrap { width: calc(100% - 28px); }
+    .tabs { margin-inline: -14px; }
     .brand { font-size: 16px; gap: 8px; }
     .brand img { width: 26px; height: 26px; }
     .nav-actions { gap: 8px; }
@@ -423,9 +424,9 @@
   <!-- Hero -->
   <div class="hero">
     <div class="wrap">
-      <span class="pill"><b data-i18n="hero.new">Mới</b><span data-i18n="hero.pill">Đồng bộ Drive, OneDrive & Notion</span></span>
+      <span class="pill"><b data-i18n="hero.new">Mới</b><span data-i18n="hero.pill">Trợ lý AI đọc ảnh chart, ghi lệnh giúp bạn</span></span>
       <h1><span data-i18n="hero.title1">Nhìn rõ từng lệnh.</span><br><span class="grad" data-i18n="hero.title2">Giao dịch có kỷ luật.</span></h1>
-      <p class="lead" data-i18n="hero.lead">TradeLens là nhật ký giao dịch MetaTrader 5 chạy ngay trên máy tính của bạn: nhập lệnh, ghi kế hoạch và cảm xúc, xem lại theo setup, và biết chính xác mình đang thua ở đâu.</p>
+      <p class="lead" data-i18n="hero.lead">TradeLens là nhật ký giao dịch MetaTrader 5 chạy ngay trên máy tính của bạn: lệnh tự vào nhật ký, bạn ghi lại kế hoạch và cảm xúc, xem lại theo setup, và biết chính xác mình đang thua ở đâu.</p>
       <div class="cta">
         <a class="btn btn-primary btn-lg" data-download href="https://github.com/DEVfancybear/tradelens/releases/latest/download/TradeLens-setup.exe">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.6 10.4 4.6v7H3zM11.3 4.5 21 3v8.6h-9.7zM3 12.5h7.4v7L3 18.4zM11.3 12.5H21V21l-9.7-1.4z"/></svg>
@@ -442,15 +443,15 @@
         <span data-version class="only-ready"></span>
         <span class="only-dev status-dev" data-i18n="cta.dev">Đang phát triển</span>
         <span data-i18n="cta.os">Windows 10/11, 64-bit</span>
-        <span data-i18n="cta.mac">macOS (chip Apple và Intel)</span>
+        <span data-i18n="cta.mac">macOS 14 trở lên (chip Apple và Intel)</span>
       </p>
 
       <div class="stage">
-        <div class="float f1"><small>Win rate</small><strong class="mono">58.3%</strong></div>
-        <div class="float f2"><small data-i18n="hero.net">Net P/L · 30 ngày</small><strong class="mono" style="color:var(--profit)">+$1,985.60</strong></div>
+        <div class="float f1"><small>Win rate</small><strong class="mono">47.5%</strong></div>
+        <div class="float f2"><small data-i18n="hero.net">Net P/L · 30 ngày</small><strong class="mono" style="color:var(--profit)">+$1,135.89</strong></div>
         <div class="window" id="heroWindow">
           <div class="titlebar" aria-hidden="true"><i></i><i></i><i></i><span data-i18n="hero.window">TradeLens — Tổng quan</span></div>
-          <img src="design/screenshots/dashboard.png" width="1440" height="1080" data-i18n-alt="hero.alt" alt="Màn Tổng quan của TradeLens: chỉ số P/L, đường balance và drawdown, kỷ luật hôm nay, lịch P/L và lệnh gần đây">
+          <img src="assets/screens/overview-vi.png" data-shot="overview" width="1440" height="900" data-i18n-alt="hero.alt" alt="Màn Tổng quan của TradeLens: chỉ số P/L, đường balance và drawdown, kỷ luật hôm nay, lịch P/L và lệnh gần đây">
         </div>
       </div>
     </div>
@@ -461,10 +462,10 @@
     <div class="wrap">
       <p data-i18n="sources.title">Lấy dữ liệu từ nơi bạn đang dùng</p>
       <div class="chips">
+        <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg><span data-i18n="sources.account">Tài khoản MT5 (đăng nhập trong app)</span></span>
         <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9m5 10V5m5 14v-7m5 7V8"/></svg><span data-i18n="sources.mt5">Báo cáo MT5 (HTML, XLSX)</span></span>
-        <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5zM14 4v5h5"/></svg><span data-i18n="sources.notion">Notion (API, file zip)</span></span>
-        <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/></svg>Google Drive</span>
-        <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/></svg>OneDrive</span>
+        <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5zM14 4v5h5"/></svg><span data-i18n="sources.notion">Notion (API, zip, CSV)</span></span>
+        <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM18 15v5M15.5 17.5h5"/></svg><span data-i18n="sources.chart">Ảnh chart (trợ lý AI)</span></span>
         <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="sources.manual">Nhập tay</span></span>
       </div>
     </div>
@@ -481,9 +482,15 @@
       <div class="grid">
         <article class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
-          <h3 data-i18n="f1.title">Nhập lệnh MT5 trong vài giây</h3>
-          <p data-i18n="f1.body">Kéo báo cáo HTML hoặc XLSX từ MetaTrader 5 vào app; deal được gom thành lệnh, tính sẵn P/L, R và phí.</p>
-          <ul><li data-i18n="f1.t1">Nhiều tài khoản</li><li data-i18n="f1.t2">Không trùng lệnh</li></ul>
+          <h3 data-i18n="f1.title">Lệnh MT5 tự vào nhật ký</h3>
+          <p data-i18n="f1.body">Trên Windows, đăng nhập tài khoản MT5 ngay trong app: lệnh đóng xong hiện ra sau vài giây, không cần mở MetaTrader hay cài EA. Hoặc kéo báo cáo HTML, XLSX vào.</p>
+          <ul><li data-i18n="f1.t1">Nhiều tài khoản</li><li data-i18n="f1.t2">Quản lý lệnh mở</li><li data-i18n="f1.t3">Không trùng lệnh</li></ul>
+        </article>
+        <article class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM18 15v5M15.5 17.5h5"/></svg></div>
+          <h3 data-i18n="f7.title">Trợ lý AI</h3>
+          <p data-i18n="f7.body">Gửi ảnh chart hay một câu để ghi lệnh, hỏi về kết quả của mình, tóm tắt tuần và tháng. Tắt sẵn; bật lên thì dùng gói ChatGPT, OpenAI hoặc Gemini của bạn.</p>
+          <ul><li data-i18n="f7.t1">Đọc ảnh chart</li><li data-i18n="f7.t2">Có Hoàn tác</li><li data-i18n="f7.t3">Không đặt lệnh MT5</li></ul>
         </article>
         <article class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 10h6M9 14h6M9 18h3"/></svg></div>
@@ -494,14 +501,8 @@
         <article class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h16M8 16l3-4 3 2 5-7"/></svg></div>
           <h3 data-i18n="f3.title">Phân tích đến tận gốc</h3>
-          <p data-i18n="f3.body">Win rate, profit factor, expectancy, drawdown; tách theo symbol, giờ, phiên và setup. Lịch P/L theo ngày.</p>
-          <ul><li data-i18n="f3.t1">Theo setup</li><li data-i18n="f3.t2">Theo phiên</li><li data-i18n="f3.t3">Lịch P/L</li></ul>
-        </article>
-        <article class="feature reveal">
-          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
-          <h3 data-i18n="f4.title">Giữ kỷ luật mỗi ngày</h3>
-          <p data-i18n="f4.body">Đặt giới hạn lỗ ngày, số lệnh, risk mỗi lệnh; checklist trước khi vào. App cảnh báo khi bạn sắp phá luật.</p>
-          <ul><li data-i18n="f4.t1">Quy tắc</li><li data-i18n="f4.t2">Checklist</li><li data-i18n="f4.t3">Chi phí của lỗi</li></ul>
+          <p data-i18n="f3.body">Win rate, profit factor, expectancy, drawdown; tách theo symbol, giờ, phiên, setup và lỗi hay mắc. Bấm vào một dòng để mở các lệnh tạo nên nó.</p>
+          <ul><li data-i18n="f3.t1">Theo setup</li><li data-i18n="f3.t2">Chi phí của lỗi</li><li data-i18n="f3.t3">Lịch P/L</li></ul>
         </article>
         <article class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg></div>
@@ -510,9 +511,27 @@
           <ul><li>Playbook</li><li data-i18n="f5.t2">Lệnh bỏ lỡ</li><li data-i18n="f5.t3">Tìm kiếm Ctrl K</li></ul>
         </article>
         <article class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+          <h3 data-i18n="f4.title">Giữ kỷ luật mỗi ngày</h3>
+          <p data-i18n="f4.body">Đặt giới hạn lỗ ngày, số lệnh, risk mỗi lệnh cho từng tài khoản; checklist trước khi vào. Vượt giới hạn, app báo đỏ và ghi lại lệnh vi phạm.</p>
+          <ul><li data-i18n="f4.t1">Quy tắc</li><li>Checklist</li><li data-i18n="f4.t3">Mục tiêu ngày</li></ul>
+        </article>
+        <article class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/></svg></div>
+          <h3 data-i18n="f8.title">Tin quan trọng</h3>
+          <p data-i18n="f8.body">Tin đỏ trong tuần từ lịch Forex Factory, đếm ngược tới tin kế tiếp, để bạn không vào lệnh ngay trước tin lớn.</p>
+          <ul><li data-i18n="f8.t1">Tin đỏ trong tuần</li><li data-i18n="f8.t2">Đếm ngược</li><li data-i18n="f8.t3">Giờ máy bạn</li></ul>
+        </article>
+        <article class="feature reveal">
+          <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></div>
+          <h3 data-i18n="f9.title">Nhập tay & Notion</h3>
+          <p data-i18n="f9.body">Ghi tay cả lệnh còn đang mở, biết gì ghi nấy, không có trường bắt buộc. Chuyển nhật ký Notion sang kèm ảnh, app tự nhận ra từng cột.</p>
+          <ul><li data-i18n="f9.t1">Lệnh đang mở</li><li data-i18n="f9.t2">Notion kèm ảnh</li><li data-i18n="f9.t3">Sửa sau</li></ul>
+        </article>
+        <article class="feature reveal">
           <div class="ficon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 0 0-9.5-1.5A4 4 0 0 0 8 15h9a3.5 3.5 0 0 0 0-7zM12 12v8m0 0-3-3m3 3 3-3"/></svg></div>
           <h3 data-i18n="f6.title">Đồng bộ & chia sẻ</h3>
-          <p data-i18n="f6.body">Sync nhiều máy qua Google Drive hoặc OneDrive của chính bạn. Chia sẻ thẻ ảnh ẩn số tiền, xuất PDF tháng.</p>
+          <p data-i18n="f6.body">Sync nhiều máy qua Google Drive của chính bạn, khôi phục sang máy mới. Chia sẻ thẻ ảnh ẩn số tiền, xuất PDF tháng.</p>
           <ul><li data-i18n="f6.t1">Tự sync 15 phút</li><li data-i18n="f6.t2">Thẻ chia sẻ</li><li data-i18n="f6.t3">PDF tháng</li></ul>
         </article>
       </div>
@@ -525,28 +544,32 @@
       <div class="head-center reveal">
         <div class="eyebrow" data-i18n="screens.eyebrow">Giao diện</div>
         <h2 data-i18n="screens.title">Gọn, tối, dễ đọc số</h2>
-        <p class="sub" data-i18n="screens.sub">Thiết kế cho những buổi xem lại dài: font số đơn cách, lãi xanh lỗ đỏ, mọi thứ trong một cửa sổ.</p>
+        <p class="sub" data-i18n="screens.sub">Font số đơn cách, lãi xanh lỗ đỏ, mọi thứ trong một cửa sổ. Có giao diện sáng, tiếng Việt và tiếng Anh. Ảnh chụp từ bản 0.4.0 với dữ liệu mẫu.</p>
       </div>
       <div class="tabs" role="tablist" aria-label="Chọn màn hình" data-i18n-aria="screens.pick">
-        <button class="tab" role="tab" aria-selected="true" data-i18n="tab.0">Tổng quan</button>
-        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.1">Lệnh</button>
-        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.2">Chi tiết lệnh</button>
-        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.3">Lịch P/L</button>
-        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.4">Phân tích</button>
+        <button class="tab" role="tab" aria-selected="true" data-i18n="tab.overview">Tổng quan</button>
+        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.assistant">Trợ lý AI</button>
+        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.trades">Lệnh</button>
+        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.trade-detail">Chi tiết lệnh</button>
+        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.calendar">Lịch P/L</button>
+        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.analytics">Phân tích</button>
+        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.review">Tổng kết</button>
         <button class="tab" role="tab" aria-selected="false">Playbook</button>
-        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.6">Đồng bộ</button>
+        <button class="tab" role="tab" aria-selected="false" data-i18n="tab.news">Tin quan trọng</button>
       </div>
       <div class="showcase-frame reveal">
         <div class="window">
           <div class="titlebar" aria-hidden="true"><i></i><i></i><i></i><span id="shotTitle">TradeLens — Tổng quan</span></div>
           <div class="shot" role="tabpanel" id="shots">
-            <img class="on" src="design/screenshots/dashboard.png" width="1440" height="1080" alt="">
-            <img src="design/screenshots/trades.png" width="1440" height="1080" alt="" loading="lazy">
-            <img src="design/screenshots/trade-detail.png" width="1440" height="1080" alt="" loading="lazy">
-            <img src="design/screenshots/calendar.png" width="1440" height="1080" alt="" loading="lazy">
-            <img src="design/screenshots/analytics.png" width="1440" height="1080" alt="" loading="lazy">
-            <img src="design/screenshots/playbook.png" width="1440" height="1080" alt="" loading="lazy">
-            <img src="design/screenshots/cloud-sync.png" width="1440" height="1080" alt="" loading="lazy">
+            <img class="on" src="assets/screens/overview-vi.png" data-shot="overview" width="1440" height="900" alt="">
+            <img src="assets/screens/assistant-vi.png" data-shot="assistant" width="1440" height="900" alt="" loading="lazy">
+            <img src="assets/screens/trades-vi.png" data-shot="trades" width="1440" height="900" alt="" loading="lazy">
+            <img src="assets/screens/trade-detail-vi.png" data-shot="trade-detail" width="1440" height="900" alt="" loading="lazy">
+            <img src="assets/screens/calendar-vi.png" data-shot="calendar" width="1440" height="900" alt="" loading="lazy">
+            <img src="assets/screens/analytics-vi.png" data-shot="analytics" width="1440" height="900" alt="" loading="lazy">
+            <img src="assets/screens/review-vi.png" data-shot="review" width="1440" height="900" alt="" loading="lazy">
+            <img src="assets/screens/playbook-vi.png" data-shot="playbook" width="1440" height="900" alt="" loading="lazy">
+            <img src="assets/screens/news-vi.png" data-shot="news" width="1440" height="900" alt="" loading="lazy">
           </div>
         </div>
         <p class="caption" id="caption" aria-live="polite"></p>
@@ -560,11 +583,12 @@
       <div class="reveal">
         <div class="eyebrow" data-i18n="privacy.eyebrow">Riêng tư</div>
         <h2 data-i18n="privacy.title">Nhật ký của bạn ở trên máy bạn</h2>
-        <p class="sub" data-i18n="privacy.sub">TradeLens không có máy chủ riêng. Dữ liệu lưu trong một file trên ổ đĩa của bạn; đăng nhập đám mây chỉ để đồng bộ giữa các máy của chính bạn.</p>
+        <p class="sub" data-i18n="privacy.sub">TradeLens không có máy chủ riêng. Dữ liệu lưu trong một thư mục trên ổ đĩa của bạn, và chỉ rời máy khi bạn bật đồng bộ hoặc trợ lý AI.</p>
         <div class="points">
           <div class="point"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><div><b data-i18n="p1.title">Chạy offline</b><span data-i18n="p1.body">Không cần tài khoản để dùng. Mọi phân tích tính ngay trên máy.</span></div></div>
-          <div class="point"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><div><b data-i18n="p2.title">Sync vào thư mục ẩn của app</b><span data-i18n="p2.body">Google Drive appDataFolder hoặc OneDrive approot; app không đọc file khác của bạn.</span></div></div>
-          <div class="point"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><div><b data-i18n="p3.title">Khoá bí mật trong kho khoá hệ điều hành</b><span data-i18n="p3.body">Token đăng nhập và token Notion không nằm trong file dữ liệu.</span></div></div>
+          <div class="point"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><div><b data-i18n="p2.title">Sync vào thư mục ẩn của app</b><span data-i18n="p2.body">Dữ liệu nằm trong phần riêng của app trên Google Drive của bạn; app không đọc file khác.</span></div></div>
+          <div class="point"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><div><b data-i18n="p3.title">Khoá bí mật trong kho khoá hệ điều hành</b><span data-i18n="p3.body">Mật khẩu MT5, API key và các phiên đăng nhập không nằm trong file dữ liệu.</span></div></div>
+          <div class="point"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><div><b data-i18n="p4.title">Trợ lý AI tắt sẵn</b><span data-i18n="p4.body">Khi bật, câu hỏi, ảnh và phần nhật ký cần để trả lời đi thẳng tới OpenAI hoặc Google. Ghi chú và số tiền chỉ được gửi khi bạn cho phép.</span></div></div>
         </div>
       </div>
       <div class="vault reveal" aria-hidden="true">
@@ -576,8 +600,14 @@
         <div class="flow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v16m0 0-4-4m4 4 4-4M12 20V4m0 0-4 4m4-4 4 4"/></svg></div>
         <div class="vault-row">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/></svg></div>
-          <div><b data-i18n="v2.title">Drive / OneDrive của bạn</b><small data-i18n="v2.body">thư mục riêng của app, chỉ bạn thấy</small></div>
+          <div><b data-i18n="v2.title">Google Drive của bạn</b><small data-i18n="v2.body">thư mục riêng của app, chỉ bạn thấy</small></div>
           <span class="tag ok" data-i18n="v2.tag">Tuỳ chọn</span>
+        </div>
+        <div class="flow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v16m0 0-4-4m4 4 4-4M12 20V4m0 0-4 4m4-4 4 4"/></svg></div>
+        <div class="vault-row">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM18 15v5M15.5 17.5h5"/></svg></div>
+          <div><b data-i18n="v4.title">OpenAI hoặc Google Gemini</b><small data-i18n="v4.body">chỉ khi bạn bật trợ lý AI</small></div>
+          <span class="tag ok" data-i18n="v4.tag">Tuỳ chọn</span>
         </div>
         <div class="flow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></div>
         <div class="vault-row">
@@ -595,13 +625,13 @@
       <div class="reveal">
         <div class="eyebrow" data-i18n="roadmap.eyebrow">Lộ trình</div>
         <h2 data-i18n="roadmap.title">Đang phát triển nhanh</h2>
-        <p class="sub" data-i18n="roadmap.sub">Nhật ký, phân tích và đồng bộ đã xong. Tiếp theo là kết nối MT5 trực tiếp, copier và bộ cài.</p>
+        <p class="sub" data-i18n="roadmap.sub">Kết nối MT5, phân tích, đồng bộ và trợ lý AI đã có trong app. Tiếp theo là copy lệnh giữa các tài khoản.</p>
       </div>
       <div class="timeline">
-        <div class="step done reveal"><span class="node"></span><div class="ver">v0.1 – v0.2</div><h3 data-i18n="r1.title">Nhật ký & phân tích</h3><p data-i18n="r1.body">Import MT5, chi tiết lệnh, lịch P/L, phân tích, kỷ luật, playbook.</p></div>
-        <div class="step done reveal"><span class="node"></span><div class="ver">v0.3</div><h3 data-i18n="r2.title">Đám mây</h3><p data-i18n="r2.body">Google / Microsoft, sync nhiều máy, import Notion, thẻ chia sẻ, PDF.</p></div>
-        <div class="step now reveal"><span class="node"></span><div class="ver" data-i18n="r3.ver">v0.4 · đang làm</div><h3 data-i18n="r3.title">Kết nối MT5 & copier</h3><p data-i18n="r3.body">Đã có: đăng nhập MT5 trong app, lệnh tự vào nhật ký, quản lý lệnh. Đang làm: copy lệnh nhiều tài khoản.</p></div>
-        <div class="step later reveal"><span class="node"></span><div class="ver">v1.0</div><h3 data-i18n="r4.title">Phát hành</h3><p data-i18n="r4.body">Kiểm thử E2E, tài liệu người dùng (bộ cài Windows và tự cập nhật đã có từ 0.1.0, bản macOS từ 0.3.3).</p></div>
+        <div class="step done reveal"><span class="node"></span><div class="ver">v0.1 – v0.3</div><h3 data-i18n="r1.title">Nhật ký, MT5 & đám mây</h3><p data-i18n="r1.body">Kết nối MT5 trong app, phân tích, kỷ luật, playbook, đồng bộ, Notion, thẻ chia sẻ, PDF, tiếng Anh, bản macOS.</p></div>
+        <div class="step done reveal"><span class="node"></span><div class="ver">v0.4</div><h3 data-i18n="r2.title">Trợ lý AI</h3><p data-i18n="r2.body">Ghi lệnh từ ảnh chart, hỏi về kết quả, tóm tắt tuần và tháng. Thêm phím tắt, nút trang trước / trang sau, menu chuột phải.</p></div>
+        <div class="step now reveal"><span class="node"></span><div class="ver" data-i18n="r3.ver">Tiếp theo</div><h3 data-i18n="r3.title">Copy lệnh</h3><p data-i18n="r3.body">Copy lệnh giữa nhiều tài khoản MT5, tự tính lot và đổi symbol.</p></div>
+        <div class="step later reveal"><span class="node"></span><div class="ver">v1.0</div><h3 data-i18n="r4.title">Hoàn thiện</h3><p data-i18n="r4.body">Kiểm thử từ đầu đến cuối và tài liệu người dùng.</p></div>
       </div>
     </div>
   </section>
@@ -612,7 +642,7 @@
       <div class="download reveal">
         <img class="logo" src="assets/icon.svg" alt="" width="76" height="76">
         <h2 data-i18n="dl.title">Bắt đầu ghi nhật ký hôm nay</h2>
-        <p class="sub" style="margin-inline:auto" data-i18n="dl.sub">Tải về, mở app, kéo báo cáo MT5 vào. Vài phút sau bạn đã thấy mình thắng ở setup nào và thua vì điều gì.</p>
+        <p class="sub" style="margin-inline:auto" data-i18n="dl.sub">Tải về, mở app, đăng nhập MT5 hoặc kéo báo cáo vào. Vài phút sau bạn đã thấy mình thắng ở setup nào và thua vì điều gì.</p>
         <div class="cta">
           <a class="btn btn-primary btn-lg" data-download href="https://github.com/DEVfancybear/tradelens/releases/latest/download/TradeLens-setup.exe">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
@@ -629,7 +659,7 @@
         <div class="meta">
           <span class="only-ready"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7 10 17l-5-5"/></svg><span data-version></span></span>
           <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7 10 17l-5-5"/></svg><span data-i18n="cta.os">Windows 10/11, 64-bit</span></span>
-          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7 10 17l-5-5"/></svg><span data-i18n="cta.mac">macOS (chip Apple và Intel)</span></span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7 10 17l-5-5"/></svg><span data-i18n="cta.mac">macOS 14 trở lên (chip Apple và Intel)</span></span>
           <span class="only-ready"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7 10 17l-5-5"/></svg><span data-size></span></span>
         </div>
         <p class="hint hint-dev only-dev">
@@ -637,7 +667,7 @@
           <span data-i18n-html="dl.devHint"><b>TradeLens đang được phát triển</b> và chưa có bản tải về. Bản Windows đầu tiên sẽ có ở đây khi phát hành; bạn có thể <a href="https://github.com/DEVfancybear/tradelens">theo dõi trên GitHub</a> để biết sớm nhất.</span>
         </p>
         <p class="hint hint-warn only-ready" data-i18n-html="dl.smartscreen"><b>Windows SmartScreen</b> có thể cảnh báo vì bản này chưa ký số. Chọn <b>Thông tin thêm</b> → <b>Vẫn chạy</b> để mở app.</p>
-        <p class="hint hint-warn only-ready" data-i18n-html="dl.gatekeeper"><b>macOS</b> chặn lần mở đầu vì bản này chưa ký với Apple: kéo TradeLens vào <b>Applications</b>, rồi bấm chuột phải vào app → <b>Mở</b> → <b>Mở</b>. Kết nối MT5 trực tiếp chỉ có trên Windows; trên Mac, dùng <b>Import báo cáo MT5</b>.</p>
+        <p class="hint hint-warn only-ready" data-i18n-html="dl.gatekeeper"><b>macOS</b> chặn lần mở đầu vì bản này chưa ký với Apple. Kéo TradeLens vào <b>Applications</b> rồi mở; khi bị chặn, vào <b>Cài đặt hệ thống</b> → <b>Quyền riêng tư & Bảo mật</b> → <b>Vẫn mở</b> (macOS 14: chuột phải vào app → <b>Mở</b> → <b>Mở</b>). Kết nối MT5 trực tiếp chỉ có trên Windows; trên Mac, dùng <b>Import báo cáo MT5</b>.</p>
       </div>
     </div>
   </section>
@@ -669,45 +699,50 @@
   // English strings. Vietnamese is what the page is written in; it is read back from the page.
   const EN = {
     "nav.label": "Sections", "nav.features": "Features", "nav.screens": "Screens", "nav.privacy": "Privacy", "nav.roadmap": "Roadmap", "nav.download": "Download",
-    "hero.new": "New", "hero.pill": "Sync with Drive, OneDrive & Notion",
+    "hero.new": "New", "hero.pill": "An AI assistant that logs trades from your chart",
     "hero.title1": "See every trade clearly.", "hero.title2": "Trade with discipline.",
-    "hero.lead": "TradeLens is a MetaTrader 5 trading journal that runs on your own computer: import trades, write down your plan and emotions, review by setup, and find out exactly where you lose.",
+    "hero.lead": "TradeLens is a MetaTrader 5 trading journal that runs on your own computer: trades arrive on their own, you write down your plan and emotions, review by setup, and find out exactly where you lose.",
     "cta.windows": "Download for Windows", "cta.soon": "Soon", "cta.tour": "See the app", "cta.dev": "In development",
     "cta.macDl": "Download for macOS",
-    "cta.os": "Windows 10/11, 64-bit", "cta.mac": "macOS (Apple silicon and Intel)",
-    "hero.net": "Net P/L · 30 days", "hero.window": "TradeLens — Dashboard",
-    "hero.alt": "TradeLens dashboard: P/L figures, balance and drawdown curve, today's discipline, P/L calendar and recent trades",
-    "sources.title": "Bring data from where you already are", "sources.mt5": "MT5 reports (HTML, XLSX)", "sources.notion": "Notion (API, zip export)", "sources.manual": "Manual entry",
+    "cta.os": "Windows 10/11, 64-bit", "cta.mac": "macOS 14 or later (Apple silicon and Intel)",
+    "hero.net": "Net P/L · 30 days", "hero.window": "TradeLens — Overview",
+    "hero.alt": "TradeLens overview: P/L figures, balance and drawdown curve, today's discipline, P/L calendar and recent trades",
+    "sources.title": "Bring data from where you already are", "sources.mt5": "MT5 reports (HTML, XLSX)", "sources.account": "MT5 account (sign in inside the app)", "sources.notion": "Notion (API, zip, CSV)", "sources.chart": "Chart pictures (AI assistant)", "sources.manual": "Manual entry",
     "features.eyebrow": "Features", "features.title": "Everything a trader needs to improve",
     "features.sub": "More than a list of trades. TradeLens records why you entered, compares it with what actually happened, then shows you the patterns.",
-    "f1.title": "Import MT5 trades in seconds", "f1.body": "Drop an HTML or XLSX report from MetaTrader 5 into the app; deals are grouped into trades with P/L, R and fees worked out.", "f1.t1": "Multiple accounts", "f1.t2": "No duplicates",
+    "f1.title": "MT5 trades land in your journal", "f1.body": "On Windows, sign in to your MT5 account inside the app: closed trades show up within seconds, with no MetaTrader window and no EA. Or drop in an HTML or XLSX report.", "f1.t1": "Multiple accounts", "f1.t2": "Manage positions", "f1.t3": "No duplicates",
+    "f7.title": "AI assistant", "f7.body": "Send a chart or a sentence to log a trade, ask about your results, get a summary of the week or month. Off by default; it runs on your own ChatGPT plan, OpenAI or Gemini key.", "f7.t1": "Reads charts", "f7.t2": "Undo", "f7.t3": "Never places orders",
     "f2.title": "A journal for every trade", "f2.body": "Plan at entry versus what happened, chart images, setup grade, exit reason, emotions. Forms you shape like Notion.", "f2.t1": "Plan vs reality", "f2.t2": "Chart images", "f2.t3": "Custom forms",
-    "f3.title": "Analysis down to the root", "f3.body": "Win rate, profit factor, expectancy, drawdown; split by symbol, hour, session and setup. A daily P/L calendar.", "f3.t1": "By setup", "f3.t2": "By session", "f3.t3": "P/L calendar",
-    "f4.title": "Stay disciplined every day", "f4.body": "Set a daily loss limit, a trade count and risk per trade; tick a checklist before entering. The app warns you before you break a rule.", "f4.t1": "Rules", "f4.t2": "Checklist", "f4.t3": "Cost of mistakes",
+    "f3.title": "Analysis down to the root", "f3.body": "Win rate, profit factor, expectancy, drawdown; split by symbol, hour, session, setup and recurring mistakes. Click a row to open the trades behind it.", "f3.t1": "By setup", "f3.t2": "Cost of mistakes", "f3.t3": "P/L calendar",
     "f5.title": "Playbook & reviews", "f5.body": "Save your best setups as a playbook, log missed trades, review each week and month with a queue of trades to revisit.", "f5.t2": "Missed trades", "f5.t3": "Ctrl K search",
-    "f6.title": "Sync & share", "f6.body": "Sync across computers through your own Google Drive or OneDrive. Share image cards with amounts hidden, export a monthly PDF.", "f6.t1": "Auto sync every 15 min", "f6.t2": "Share cards", "f6.t3": "Monthly PDF",
+    "f4.title": "Stay disciplined every day", "f4.body": "Set a daily loss limit, a trade count and risk per trade for each account; tick a checklist before entering. Go over a limit and the app turns red and records the trade.", "f4.t1": "Rules", "f4.t3": "Daily target",
+    "f8.title": "Key news", "f8.body": "This week's red-folder events from the Forex Factory calendar, with a countdown to the next one, so you don't enter right before a big release.", "f8.t1": "Red-folder events", "f8.t2": "Countdown", "f8.t3": "Your local time",
+    "f9.title": "Manual entry & Notion", "f9.body": "Type in trades, even ones still open; write what you know, no field is required. Bring your Notion journal over with its pictures; the app works out each column.", "f9.t1": "Open trades", "f9.t2": "Notion with pictures", "f9.t3": "Edit later",
+    "f6.title": "Sync & share", "f6.body": "Sync across computers through your own Google Drive and restore on a new one. Share image cards with amounts hidden, export a monthly PDF.", "f6.t1": "Auto sync every 15 min", "f6.t2": "Share cards", "f6.t3": "Monthly PDF",
     "screens.eyebrow": "Interface", "screens.title": "Clean, dark, easy on numbers", "screens.pick": "Choose a screen",
-    "screens.sub": "Built for long review sessions: monospaced figures, green for profit and red for loss, everything in one window.",
-    "tab.0": "Dashboard", "tab.1": "Trades", "tab.2": "Trade detail", "tab.3": "P/L calendar", "tab.4": "Analytics", "tab.6": "Sync",
+    "screens.sub": "Monospaced figures, green for profit and red for loss, everything in one window. Light mode, English and Vietnamese included. Pictures are from version 0.4.0 with sample data.",
+    "tab.overview": "Overview", "tab.assistant": "AI assistant", "tab.trades": "Trades", "tab.trade-detail": "Trade detail", "tab.calendar": "P/L calendar", "tab.analytics": "Analytics", "tab.review": "Review", "tab.news": "Key news",
     "privacy.eyebrow": "Privacy", "privacy.title": "Your journal stays on your computer",
-    "privacy.sub": "TradeLens has no server of its own. Your data lives in a file on your disk; signing in to the cloud only syncs it between your own computers.",
+    "privacy.sub": "TradeLens has no server of its own. Your data lives in a folder on your disk, and leaves your computer only if you turn on sync or the AI assistant.",
     "p1.title": "Works offline", "p1.body": "No account needed to use it. All analysis runs on your machine.",
-    "p2.title": "Syncs into the app's hidden folder", "p2.body": "Google Drive appDataFolder or OneDrive approot; the app does not read your other files.",
-    "p3.title": "Secrets in the operating system's keychain", "p3.body": "Sign-in tokens and your Notion token are never stored in the data file.",
+    "p2.title": "Syncs into the app's hidden folder", "p2.body": "Your data sits in the app's own area of your Google Drive; the app does not read your other files.",
+    "p3.title": "Secrets in the operating system's keychain", "p3.body": "Your MT5 password, API keys and sign-ins are never stored in the data file.",
+    "p4.title": "The AI assistant is off by default", "p4.body": "When it is on, your question, pictures and the part of the journal needed to answer go straight to OpenAI or Google. Notes and money amounts are sent only if you allow it.",
     "v1.title": "Your computer", "v1.body": "tradelens.db · chart images · settings", "v1.tag": "Source of truth",
-    "v2.title": "Your Drive / OneDrive", "v2.body": "the app's private folder, only you see it", "v2.tag": "Optional",
+    "v2.title": "Your Google Drive", "v2.body": "the app's private folder, only you see it", "v2.tag": "Optional",
+    "v4.title": "OpenAI or Google Gemini", "v4.body": "only if you turn on the AI assistant", "v4.tag": "Optional",
     "v3.title": "TradeLens server", "v3.body": "does not exist", "v3.tag": "Nothing sent",
     "roadmap.eyebrow": "Roadmap", "roadmap.title": "Moving fast",
-    "roadmap.sub": "Journal, analytics and sync are done. Next up: a direct MT5 connection, a trade copier and the installer.",
-    "r1.title": "Journal & analytics", "r1.body": "MT5 import, trade detail, P/L calendar, analytics, discipline, playbook.",
-    "r2.title": "Cloud", "r2.body": "Google / Microsoft, multi-device sync, Notion import, share cards, PDF.",
-    "r3.ver": "v0.4 · in progress", "r3.title": "MT5 connection & copier", "r3.body": "Done: sign in to MT5 inside the app, trades flow into the journal, manage positions. In progress: copy trades across accounts.",
-    "r4.title": "Release", "r4.body": "E2E tests, user guide (the Windows installer and auto-update ship since 0.1.0, the macOS version since 0.3.3).",
-    "dl.title": "Start journaling today", "dl.sub": "Download, open the app, drop in your MT5 report. Minutes later you'll see which setups win and why you lose.",
+    "roadmap.sub": "The MT5 connection, analytics, sync and the AI assistant are in the app. Next up: copying trades between accounts.",
+    "r1.title": "Journal, MT5 & cloud", "r1.body": "MT5 connection inside the app, analytics, discipline, playbook, sync, Notion, share cards, PDF, English, the macOS version.",
+    "r2.title": "AI assistant", "r2.body": "Log trades from a chart, ask about your results, summarise the week and month. Plus shortcuts, back and forward, and a right-click menu.",
+    "r3.ver": "Next", "r3.title": "Trade copier", "r3.body": "Copy trades between MT5 accounts, with lot sizing and symbol mapping.",
+    "r4.title": "Polish", "r4.body": "End-to-end tests and a user guide.",
+    "dl.title": "Start journaling today", "dl.sub": "Download, open the app, sign in to MT5 or drop in a report. Minutes later you'll see which setups win and why you lose.",
     "dl.all": "All versions", "dl.follow": "Follow on GitHub",
     "dl.devHint": "<b>TradeLens is still in development</b> and there is no download yet. The first Windows build will appear here when it is released; <a href=\"https://github.com/DEVfancybear/tradelens\">follow the project on GitHub</a> to hear about it first.",
     "dl.smartscreen": "<b>Windows SmartScreen</b> may warn you because this build is not signed yet. Choose <b>More info</b> → <b>Run anyway</b> to open the app.",
-    "dl.gatekeeper": "<b>macOS</b> blocks the first launch because this build is not signed with Apple: drag TradeLens into <b>Applications</b>, then right-click the app → <b>Open</b> → <b>Open</b>. The direct MT5 connection is Windows only; on a Mac, use <b>Import MT5 report</b>.",
+    "dl.gatekeeper": "<b>macOS</b> blocks the first launch because this build is not signed with Apple. Drag TradeLens into <b>Applications</b> and open it; when it is blocked, go to <b>System Settings</b> → <b>Privacy & Security</b> → <b>Open Anyway</b> (macOS 14: right-click the app → <b>Open</b> → <b>Open</b>). The direct MT5 connection is Windows only; on a Mac, use <b>Import MT5 report</b>.",
     "foot.label": "Links", "foot.privacy": "Privacy policy", "foot.terms": "Terms of service", "foot.source": "Source code",
     "foot.note": "A desktop trading journal for MT5. Your data stays on your computer.",
     "toast.title": "The app is still in development", "toast.body": "There is no download yet. Check back later or follow the project on GitHub.", "toast.close": "Close",
@@ -718,21 +753,25 @@
   const CAPTIONS = {
     vi: [
       "Toàn cảnh 30 ngày: P/L, drawdown, kỷ luật hôm nay và lịch tháng.",
-      "Mọi lệnh đã đóng, lọc theo tài khoản, symbol, setup và khoảng thời gian.",
+      "Gửi ảnh chart để ghi lệnh, rồi hỏi về chính nhật ký của mình.",
+      "Mọi lệnh, lọc theo tài khoản, symbol, setup và kết quả; tìm cả trong ghi chú.",
       "Kế hoạch lúc vào so với thực tế, ảnh chart, cảm xúc và bài học của từng lệnh.",
       "Lãi lỗ từng ngày trong tháng, bấm vào ngày để xem lệnh và nhật ký.",
       "Hiệu quả theo symbol, giờ, phiên và setup; biết chính xác lỗi nào tốn tiền nhất.",
+      "Câu hỏi tổng kết tuần, tháng, hàng chờ xem lại và bản tóm tắt bằng AI.",
       "Setup tốt nhất của bạn, kèm điều kiện vào lệnh và thống kê thực tế.",
-      "Đăng nhập Google hoặc Microsoft để đồng bộ nhật ký giữa các máy."
+      "Tin đỏ trong tuần và đếm ngược tới tin kế tiếp."
     ],
     en: [
       "Your last 30 days at a glance: P/L, drawdown, today's discipline and the month's calendar.",
-      "Every closed trade, filtered by account, symbol, setup and date range.",
+      "Send a chart to log the trade, then ask about your own journal.",
+      "Every trade, filtered by account, symbol, setup and result; search covers notes too.",
       "Plan at entry versus what happened, chart images, emotions and the lesson of each trade.",
       "Profit and loss for each day of the month; click a day to see its trades and journal.",
       "Results by symbol, hour, session and setup; see exactly which mistakes cost the most.",
+      "Questions for the week and month, a queue of trades to revisit, and an AI summary.",
       "Your best setups, with their entry conditions and real statistics.",
-      "Sign in with Google or Microsoft to sync your journal between computers."
+      "This week's red-folder events, with a countdown to the next one."
     ]
   };
 
@@ -759,6 +798,11 @@
     document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
     document.querySelectorAll("[data-i18n-alt]").forEach((el) => { el.alt = t(el.dataset.i18nAlt); });
     document.querySelectorAll(".lang button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    // Each screen is pictured in both languages.
+    document.querySelectorAll("[data-shot]").forEach((el) => {
+      const src = `assets/screens/${el.dataset.shot}-${lang}.png`;
+      if (el.getAttribute("src") !== src) el.src = src;
+    });
     showRelease();
     select(current);
     if (remember) { try { localStorage.setItem("tradelens-lang", lang); } catch (_) {} }
