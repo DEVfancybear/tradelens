@@ -15,8 +15,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # The NSH CLI matching the pinned crates (`=0.10.0` in Cargo.toml).
-  NSH_VERSION: v0.10.0
+  # The NSH CLI matching the pinned crates (`=0.10.1` in Cargo.toml).
+  NSH_VERSION: v0.10.1
 
 jobs:
   version:
