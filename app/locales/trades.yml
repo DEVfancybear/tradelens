@@ -86,3 +86,6 @@ trades.focus.showing:
 trades.focus.clear:
   vi: "Bỏ lọc theo dòng phân tích"
   en: "Clear the analytics filter"
+trades.menu.open:
+  vi: "Mở nhật ký lệnh"
+  en: "Open the trade journal"

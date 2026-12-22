@@ -86,3 +86,12 @@ shell.cloud.synced:
 shell.cloud.never:
   vi: "%{drive} · chưa sync"
   en: "%{drive} · not synced yet"
+shell.leave.title:
+  vi: "Rời trang mà chưa lưu?"
+  en: "Leave without saving?"
+shell.leave.said:
+  vi: "Những gì vừa nhập ở đây chưa được lưu và sẽ mất."
+  en: "What you entered here is not saved and will be lost."
+shell.leave.confirm:
+  vi: "Rời đi, không lưu"
+  en: "Leave without saving"

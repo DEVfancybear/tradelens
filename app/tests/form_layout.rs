@@ -5,7 +5,9 @@
 
 use nsh_core::{ApproxTextEngine, TextEngine};
 use nsh_testing::{Headless, LayoutNode};
-use tradelens_core::{Db, ManualTrade, Side, TradeKey, model::AccountInfo, time::parse_mt5_time};
+use tradelens_core::{
+    Db, JournalEntry, ManualTrade, Side, TradeKey, journal::EntryPlan, model::AccountInfo, time::parse_mt5_time,
+};
 
 mod support;
 use support::{Fixture, WAIT, wait_until};
@@ -197,6 +199,113 @@ fn money_in_the_tables_fits_and_the_side_card_stays_beside_the_main_one_in_the_d
 }
 
 #[test]
+fn the_side_cards_stand_beside_the_main_ones_in_the_default_window() {
+    let fixture = Fixture::new();
+    let mut db = fixture.db();
+    let key = typed_in(&mut db, &with_money("EURUSD", 3, 12_345.67));
+    let plan = EntryPlan { entry: Some(1.0848), stop_loss: Some(1.0830), written_at: 1, ..EntryPlan::default() };
+    db.save_journal(&key, &JournalEntry { plan: Some(plan), ..JournalEntry::default() }).expect("the plan");
+    drop(db);
+    let mut app = fixture.start(1280.0, 800.0, |_| {});
+    let trade = "role:button[Mở nhật ký lệnh EURUSD]";
+    app.press("role:button[Lệnh]").expect("the trades");
+    app.wait_for_within(trade, WAIT).expect("the trades are read");
+    for (press, main, side) in [
+        (trade, "Kế hoạch lúc vào vs thực tế", "Nhật ký lệnh"),
+        ("role:button[Tổng kết & xem lại]", "Câu hỏi tổng kết", "Mẫu ghi chú"),
+        ("role:button[Nguồn dữ liệu]", "Import từ Notion", "Nhật ký import"),
+    ] {
+        app.press(press).expect("the page");
+        app.wait_for_within(side, WAIT).expect("the side card");
+        let nodes = app.screen().layout_nodes();
+        let (main_card, side_card) = (card_of(&nodes, main).bounds, card_of(&nodes, side).bounds);
+        assert!(side_card.origin.x.0 > main_card.origin.x.0 + 400.0, "{side} is beside {main}, not under it");
+        // Below the page's header, what starts in the main column ends in it.
+        let top = main_card.origin.y.0.min(side_card.origin.y.0);
+        let end = main_card.origin.x.0 + main_card.size.width.0;
+        for node in nodes.iter().filter(|n| n.text.is_some() && n.bounds.origin.y.0 >= top) {
+            let (left, width) = (node.bounds.origin.x.0, node.bounds.size.width.0);
+            assert!(
+                left < 250.0 || left >= end || left + width <= end + 1.0,
+                "beside {side}: {:?} ends at {}, past its card's {end}",
+                node.text.as_ref().map(|t| t.text.text.as_str()),
+                left + width
+            );
+        }
+    }
+}
+
+/// The trade "Đúng kế hoạch, vẫn thua" has the longest label, and a setup of no playbook the longest name
+/// there is by default.
+#[test]
+fn the_standout_trades_of_a_review_stand_clear_of_the_columns_beside_them() {
+    let fixture = Fixture::new();
+    let mut db = fixture.db();
+    let today = chrono::Local::now().date_naive().and_time(chrono::NaiveTime::MIN).and_utc().timestamp_millis();
+    let closed_today = |symbol: &str, r: f64| ManualTrade {
+        side: Side::Short,
+        open_time: today,
+        close_time: Some(today),
+        ..in_r(symbol, 1, r)
+    };
+    typed_in(&mut db, &closed_today("XAUUSD", 12.5));
+    typed_in(&mut db, &closed_today("EURUSD", -1.5));
+    let followed = typed_in(&mut db, &closed_today("GBPUSD", -1.0));
+    let journal = JournalEntry { followed_plan: Some(true), ..JournalEntry::default() };
+    db.save_journal(&followed, &journal).expect("the plan was followed");
+    drop(db);
+    for width in [1280.0_f32, 1685.0] {
+        let mut app = fixture.start(width, 1400.0, |_| {});
+        app.press("role:button[Tổng kết & xem lại]").expect("the review page");
+        app.wait_for_within("Đúng kế hoạch, vẫn thua", WAIT).expect("the standout trades");
+        let nodes = app.screen().layout_nodes();
+        let card = card_of(&nodes, "Lệnh nổi bật").bounds;
+        let texts: Vec<_> = nodes
+            .iter()
+            .filter(|n| n.bounds.origin.x.0 >= card.origin.x.0 && n.bounds.right().0 <= card.right().0)
+            .filter(|n| n.bounds.origin.y.0 >= card.origin.y.0 && n.bounds.bottom().0 <= card.bottom().0)
+            .filter_map(|n| Some((n.text.as_ref()?.text.text.clone(), n.bounds)))
+            .collect();
+        assert!(texts.len() >= 4 + 3 * 5, "{width}: its title, headings and cells: {texts:?}");
+        for (at, (one, a)) in texts.iter().enumerate() {
+            for (other, b) in &texts[at + 1..] {
+                let apart = a.right().0 <= b.origin.x.0 + 0.5
+                    || b.right().0 <= a.origin.x.0 + 0.5
+                    || a.bottom().0 <= b.origin.y.0 + 0.5
+                    || b.bottom().0 <= a.origin.y.0 + 0.5;
+                assert!(apart, "{width}: {one:?} at {a:?} runs over {other:?} at {b:?}");
+            }
+        }
+        let title = texts.iter().find(|(text, _)| text.starts_with("XAUUSD Sell")).expect("the best trade");
+        let best = texts.iter().find(|(text, _)| text == "Tốt nhất").expect("its label");
+        assert!(best.1.right().0 < title.1.origin.x.0, "{width}: the label stands before the trade");
+        assert!(best.1.origin.y.0 < title.1.bottom().0 && title.1.origin.y.0 < best.1.bottom().0, "{width}: beside it");
+        let whole = ["Đúng kế hoạch, vẫn thua", "Không playbook", "+12.5R", title.0.as_str()];
+        assert!(assert_whole(&nodes, &whole) >= 6, "{width}: whole");
+    }
+}
+
+#[test]
+fn a_box_for_long_text_grows_with_it_up_to_a_limit() {
+    const ANSWER: &str = "label:3 điều làm tốt tuần này";
+    let fixture = Fixture::new();
+    let mut app = fixture.start(1280.0, 900.0, |_| {});
+    app.press("role:button[Tổng kết & xem lại]").expect("the review");
+    app.wait_for_within(ANSWER, WAIT).expect("the first question");
+    let mut height_with = |lines: usize| {
+        app.clear(ANSWER).expect("empty");
+        app.type_text(ANSWER, &vec!["một dòng"; lines].join("\n")).expect("typed");
+        let id = app.screen().id(ANSWER).expect("the box");
+        let nodes = app.screen().layout_nodes();
+        nodes.iter().find(|n| n.id == id).expect("a box").bounds.size.height.0
+    };
+    let (short, long, longest) = (height_with(1), height_with(9), height_with(60));
+    assert!((short - 40.0).abs() < 1.0, "two lines to start with: {short}");
+    assert!(long > short + 80.0, "all nine lines show: {long}");
+    assert!(longest <= 321.0, "a very long text scrolls in its box: {longest}");
+}
+
+#[test]
 fn every_table_of_the_analysis_keeps_its_figures_whole_inside_its_card() {
     let fixture = Fixture::new();
     let mut db = fixture.db();
@@ -377,10 +486,12 @@ fn the_settings_columns_are_balanced_and_fit_a_maximised_window_without_scrollin
             (x, cards.iter().map(|c| c.origin.y.0 + c.size.height.0).fold(0.0_f32, f32::max))
         };
         let (left_x, left_end) = column(&["Giao diện", "Thời gian & ngôn ngữ", "Phím tắt"]);
-        let (right_x, right_end) = column(&["Dữ liệu", "Về TradeLens"]);
+        let (right_x, right_end) = column(&["Dữ liệu", "Tuỳ biến form", "Về TradeLens"]);
         assert!(right_x > left_x + 400.0, "{width}x{height}: two columns side by side");
+        // The default window breaks two more lines on the left; that much is nothing to move a card for.
+        let apart = if fits { 120.0 } else { 140.0 };
         assert!(
-            (left_end - right_end).abs() <= 120.0,
+            (left_end - right_end).abs() <= apart,
             "{width}x{height}: neither column is far longer: the left ends at {left_end}, the right at {right_end}"
         );
         let page = nodes

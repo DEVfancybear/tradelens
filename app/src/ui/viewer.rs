@@ -91,6 +91,11 @@ fn shown() -> Signal<Shown> {
     global::<Shown>()
 }
 
+/// Whether the viewer is open now (not tracked).
+pub(crate) fn is_open() -> bool {
+    shown().with_untracked(|shown| shown.0.is_some())
+}
+
 /// Opens the viewer on `request`'s picture.
 pub fn open(request: Request) {
     shown().set(Shown(Some(request)));

@@ -11,7 +11,7 @@ use tradelens_core::{
     playbook::{self, Playbook},
 };
 
-use super::catalog_tags::catalog_tags;
+use super::{catalog_tags::catalog_tags, leaving};
 use crate::{
     format::{self, Sign},
     nav::{self, Route},
@@ -187,9 +187,12 @@ fn setup_item(
         t!("playbook.item.label", name = setup.name),
         move || chosen == Some(id),
         move || {
-            batch(|| {
-                global::<Selected>().set(Selected(Some(id)));
-                editing.set(None);
+            // A form open on another setup may hold something typed: it is asked about first.
+            nav::leave(move || {
+                batch(|| {
+                    global::<Selected>().set(Selected(Some(id)));
+                    editing.set(None);
+                });
             });
         },
         view()
@@ -615,7 +618,24 @@ struct Fields {
     checklist: Signal<Vec<String>>,
 }
 
+/// What the fields hold as typed, to know whether they were touched.
+#[derive(Debug, Clone, PartialEq)]
+struct Typed {
+    texts: [String; 4],
+    lists: [Vec<String>; 4],
+    risk: Option<f64>,
+}
+
 impl Fields {
+    /// What the fields hold now (nothing subscribes).
+    fn typed(&self) -> Typed {
+        Typed {
+            texts: [self.name, self.description, self.symbols, self.invalidation].map(|field| field.get_untracked()),
+            lists: [self.frames, self.entry, self.exit, self.checklist].map(|field| field.get_untracked()),
+            risk: self.risk.get_untracked(),
+        }
+    }
+
     fn of(base: &Playbook) -> Self {
         Self {
             name: signal(base.name.clone()),
@@ -660,6 +680,8 @@ fn edit_form(base: Draft, editing: Signal<Option<Draft>>, timeframes: Reading<Ve
     let write = writer();
     let id = base.id;
     let fields = Fields::of(&base);
+    let untouched = fields.typed();
+    leaving::ask_when(move || fields.typed() != untouched);
     let error = signal(None::<String>);
     let busy = signal(false);
     let save = move || {

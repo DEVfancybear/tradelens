@@ -62,6 +62,14 @@ pub(crate) fn warning() -> AdaptiveColor {
     token("warning")
 }
 
+/// The room `line` takes on one line, in points, drawn at `size` in medium weight and the trader's text size:
+/// for a column as wide as what it holds. A point more than measured, as a width rounded down would break it.
+pub(crate) fn medium_width(line: &str, size: f32) -> f32 {
+    // Untracked: the font does not change with the colours, and what is built here must not follow them.
+    let family = untracked(|| theme().font_sans.clone()).unwrap_or_else(|| SharedString::from("sans-serif"));
+    measure_text(&format!("500 {size}px {family}"), line).0 * font_scale() + 1.0
+}
+
 /// The monospaced family numbers are drawn in (`font-mono` of `theme.json`).
 pub(crate) fn mono() -> SharedString {
     theme().font_mono.clone().unwrap_or_else(|| SharedString::from("monospace"))

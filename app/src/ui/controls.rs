@@ -4,14 +4,15 @@
 use std::rc::Rc;
 
 use nsh_base::{
-    ButtonElement, SelectEntry, SelectItem, alert_dialog, button, input, select, theme, toggle, toggle_group,
+    ButtonElement, SelectEntry, SelectItem, TooltipElement, alert_dialog, button, input, select, theme, toggle,
+    toggle_group, tooltip,
 };
 use nsh_core::prelude::*;
 
 use super::{
     icons::{Icon, icon},
     motion,
-    theme::destructive_foreground,
+    theme::{destructive_foreground, medium_width},
 };
 
 /// The size of the icon in a sidebar row.
@@ -55,6 +56,22 @@ pub(crate) fn action_when(
         .h(px(34.0))
         .px_4()
         .child(text(label).text_sm().number_of_lines(1).font_weight(FontWeight::MEDIUM).text_color(ink))
+}
+
+/// A name in a table that opens what it names: its text stands at the cell's edge, with a ghost button's wash
+/// around it on hover, and a long one ends in an ellipsis.
+pub(crate) fn cell_button(label: impl IntoReactive<SharedString>, on_press: impl Fn() + 'static) -> impl IntoElement {
+    const PADDING: f32 = 8.0;
+    let enabled: Enabled = Rc::new(|| true);
+    let ink = Variant::Ghost.ink_when(&enabled);
+    let shell = button_shell(Variant::Ghost, enabled, on_press)
+        .h(px(28.0))
+        .px(px(PADDING))
+        .mx(px(-PADDING))
+        .flex_shrink(1.0)
+        .min_w(px(0.0));
+    let name = text(label).text_sm().number_of_lines(1).flex_shrink(1.0).min_w(px(0.0));
+    view().flex_row().child(shell.child(name.font_weight(FontWeight::MEDIUM).text_color(ink)))
 }
 
 /// A link: a word or two in the `primary` colour that go to another page, as the design draws
@@ -105,18 +122,47 @@ pub(crate) fn action_icon_when(
         .child(text(label).text_sm().number_of_lines(1).font_weight(FontWeight::MEDIUM).text_color(label_ink))
 }
 
-/// A square button that holds only an icon. `accessibility_label` is what screen readers say
-/// and what tests press, so it is required.
+/// A few words that show beside a control the pointer rests on, or the keyboard reaches: what an icon stands
+/// for, or the shortcut that does the same.
+pub(crate) fn hint(words: impl Into<SharedString>, side: Placement) -> TooltipElement {
+    tooltip()
+        .placement(side)
+        .offset(px(6.0))
+        .px_2()
+        .py_1()
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().popover)
+        .shadow_md()
+        .child(text(words.into()).text_xs().number_of_lines(1).text_color(move || theme().popover_foreground))
+}
+
+/// A square button that holds only an icon. `accessibility_label` is what screen readers say, what shows
+/// beside it while the pointer rests on it, and what tests press, so it is required.
 pub(crate) fn icon_action(
     glyph: Icon,
     accessibility_label: impl Into<SharedString>,
     variant: Variant,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let enabled: Enabled = Rc::new(|| true);
+    icon_action_when(glyph, accessibility_label, variant, || true, on_press)
+}
+
+/// [`icon_action`] that can only be pressed while `enabled` holds.
+pub(crate) fn icon_action_when(
+    glyph: Icon,
+    accessibility_label: impl Into<SharedString>,
+    variant: Variant,
+    enabled: impl Fn() -> bool + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let enabled: Enabled = Rc::new(enabled);
     let ink = variant.ink_when(&enabled);
+    let label: SharedString = accessibility_label.into();
     button_shell(variant, enabled, on_press)
-        .accessibility_label(accessibility_label.into())
+        .accessibility_label(label.clone())
+        .tooltip(hint(label, Placement::Bottom))
         .size(px(34.0))
         .child(icon(glyph, ICON_SIZE).text_color(ink))
 }
@@ -232,6 +278,8 @@ fn button_shell(variant: Variant, enabled: Enabled, on_press: impl Fn() + 'stati
         // Read as the theme changes, not once here: a read here would tie a `dynamic` holding the
         // button to the theme, and make it again (and drop the button half-drawn) when it changes.
         .bg(move || variant.fill())
+        .transition()
+        .duration(motion::feedback)
         // A button with no fill of its own shows the hover as a fill.
         .hover(move |s| match variant {
             Variant::Ghost => s.bg(move || theme().accent),
@@ -248,39 +296,58 @@ fn button_shell(variant: Variant, enabled: Enabled, on_press: impl Fn() + 'stati
         })
 }
 
-/// A row of the sidebar: an icon, a label, and the selection's fill and bar.
+/// The fill and the bar that mark the sidebar's row of the page on screen: they slide to `row` when another
+/// page shows. Place it before the rows, in the view that holds them all.
+pub(crate) fn sidebar_selection(row: impl Fn() -> Option<ElementRef> + 'static) -> impl IntoElement {
+    view()
+        .absolute()
+        .left_0()
+        .right_0()
+        .follow(row)
+        .follow_transition(motion::slide)
+        .pointer_events(PointerEvents::None)
+        .rounded(move || theme().radius)
+        .bg(move || theme().sidebar_accent)
+        .child(
+            view()
+                .absolute()
+                .left_0()
+                .top(px(8.0))
+                .w(px(3.0))
+                .h(px(16.0))
+                .rounded(px(1.5))
+                .bg(move || theme().sidebar_primary),
+        )
+}
+
+/// A row of the sidebar: an icon and a label. [`sidebar_selection`] marks the selected one, which is what
+/// `place` is for; `shortcut` shows beside the row while the pointer rests on it.
 pub(crate) fn sidebar_row(
     glyph: Icon,
     label: impl Into<SharedString>,
+    shortcut: Option<String>,
+    place: ElementRef,
     selected: impl Fn() -> bool + Copy + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     button()
+        .element_ref(&place)
+        .when_some(shortcut, |row, shortcut| row.tooltip(hint(shortcut, Placement::Right)))
         .cursor_pointer()
         .on_press(on_press)
         .accessibility_label(label.clone())
-        .h(px(34.0))
+        .h(px(32.0))
         .px_3()
         .flex_row()
         .items_center()
         .gap_3()
         .rounded(move || theme().radius)
+        .transition()
+        .duration(motion::feedback)
         .hover(|s| s.bg(move || theme().sidebar_accent))
         .active(|s| s.scale(motion::PRESS_SCALE))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().sidebar_ring))
-        .style_when(selected, |s| s.bg(move || theme().sidebar_accent))
-        .child(
-            view()
-                .absolute()
-                .left_0()
-                .top(px(9.0))
-                .w(px(3.0))
-                .h(px(16.0))
-                .rounded(px(1.5))
-                .bg(move || theme().sidebar_primary)
-                .opacity(move || if selected() { 1.0_f32 } else { 0.0 }),
-        )
         .child(
             icon(glyph, SIDEBAR_ICON)
                 .text_color(move || if selected() { theme().sidebar_primary } else { theme().muted_foreground }),
@@ -306,6 +373,9 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
     on_change: impl Fn(T) + Copy + 'static,
 ) -> impl IntoElement {
     let group: SharedString = group.into();
+    let places: Rc<[(T, ElementRef)]> = options.iter().map(|&option| (option, element_ref())).collect();
+    let places_of = Rc::clone(&places);
+    let chosen = move || places_of.iter().find(|(option, _)| *option == value()).map(|(_, place)| *place);
     toggle_group()
         .flex_row()
         .p_1()
@@ -314,9 +384,22 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
         .border_1()
         .border_color(move || theme().border)
         .bg(move || theme().secondary)
-        .children(options.iter().map(move |&option| {
+        // The mark of the option that is on: it slides to another one when that is chosen.
+        .child(
+            view()
+                .absolute()
+                .top(px(4.0))
+                .bottom(px(4.0))
+                .follow(chosen)
+                .follow_transition(motion::slide)
+                .pointer_events(PointerEvents::None)
+                .rounded(px(6.0))
+                .bg(move || theme().card),
+        )
+        .children(places.iter().map(move |&(option, place)| {
             let on = move || value() == option;
             toggle()
+                .element_ref(&place)
                 .cursor_pointer()
                 .pressed(on)
                 .on_change(move |_: &bool| on_change(option))
@@ -328,7 +411,6 @@ pub(crate) fn segmented<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
                 .rounded(px(6.0))
                 .hover(|s| s.opacity(0.85))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
-                .style_when(on, |s| s.bg(move || theme().card))
                 .child(
                     text(label(option).into())
                         .text_xs()
@@ -404,6 +486,20 @@ pub(crate) fn select_value_removable(
 /// The widest an open drop-down list grows to fit its titles, in points; a longer title wraps
 /// inside its row, which grows taller.
 const LIST_MAX_WIDTH: f32 = 360.0;
+/// The ✕ of a choice that can be removed, a square of this side.
+const REMOVE_MARK: f32 = 20.0;
+/// What stands beside a title in an open list, in points: the row's padding, the list's and its border.
+const LIST_EDGES: f32 = 2.0 * (8.0 + 4.0 + 1.0);
+
+/// The width at which an open list holds every one of `choices` on one line, up to [`LIST_MAX_WIDTH`].
+/// NSH makes its rows as they come into view, so they give the list no width of their own
+/// (<https://github.com/longbridge/nsh/issues/7287>).
+fn width_of_titles(choices: &[Choice]) -> Points {
+    // As the rows draw them: `text_sm`, medium for the one chosen.
+    let widest = choices.iter().map(|c| medium_width(&c.title, 14.0)).fold(0.0, f32::max);
+    let mark = if choices.iter().any(|c| c.removal.is_some()) { 8.0 + REMOVE_MARK } else { 0.0 };
+    Points((widest + mark + LIST_EDGES).min(LIST_MAX_WIDTH))
+}
 
 /// What a drop-down's ✕ tells: the value of the choice it follows.
 type OnRemove = Rc<dyn Fn(SharedString)>;
@@ -418,7 +514,7 @@ fn drop_down(
 ) -> impl IntoElement {
     let choices = Rc::new(choices);
     let listed = Rc::clone(&choices);
-    let rendered = Rc::clone(&choices);
+    let (rendered, measured) = (Rc::clone(&choices), Rc::clone(&choices));
     let title = move || {
         let wanted = value();
         let all = choices();
@@ -437,9 +533,10 @@ fn drop_down(
         })
         .accessibility_label(label.clone())
         .offset(px(4.0))
-        .popup_style(|s| {
+        .popup_style(move |s| {
+            let measured = Rc::clone(&measured);
             s.w(auto())
-                .min_w(move || Length::from(trigger_width.get()))
+                .min_w(move || Length::from(trigger_width.get().max(width_of_titles(&measured()))))
                 .max_w(px(LIST_MAX_WIDTH))
                 .p_1()
                 .rounded(move || theme().radius)
@@ -633,7 +730,13 @@ fn framed(glyph: Option<&'static str>, field: Input) -> impl IntoElement {
         .child(field)
 }
 
-/// A box for several lines of text, `lines` tall.
+/// The height of a line in a [`textarea`], in points, and the most lines it shows at once: a longer text
+/// scrolls inside it.
+const LINE_HEIGHT: f32 = 20.0;
+const TEXTAREA_MAX_LINES: f32 = 16.0;
+
+/// A box for several lines of text: `lines` tall while it holds less, then as tall as its text, up to
+/// `TEXTAREA_MAX_LINES`.
 pub(crate) fn textarea(
     label: impl Into<SharedString>,
     placeholder: impl Into<SharedString>,
@@ -641,11 +744,10 @@ pub(crate) fn textarea(
     value: impl Fn() -> String + 'static,
     on_change: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
-    const LINE_HEIGHT: f32 = 20.0;
     let label: SharedString = label.into();
+    let least = LINE_HEIGHT * f32::from(u16::try_from(lines).unwrap_or(u16::MAX));
     view()
         .p_3()
-        .h(px(LINE_HEIGHT * f32::from(u16::try_from(lines).unwrap_or(u16::MAX)) + 24.0))
         .rounded(move || theme().radius)
         .border_1()
         .border_color(move || theme().input)
@@ -653,7 +755,8 @@ pub(crate) fn textarea(
         .child(
             input()
                 .multiline(true)
-                .flex_1()
+                .min_h(px(least))
+                .max_h(px(least.max(LINE_HEIGHT * TEXTAREA_MAX_LINES)))
                 .label(label)
                 .text_sm()
                 .text_color(move || theme().foreground)
@@ -750,14 +853,14 @@ pub(crate) fn removable_tags(
     }))
 }
 
-/// The small ✕ after a chip or a choice that removes it, announced as `label`. A press target of its
+/// The small ✕ on a chip, a choice or a picture that removes it, announced as `label`. A press target of its
 /// own: the innermost one under the pointer takes the press, so the row around it is not chosen.
-fn remove_mark(label: impl Into<SharedString>, on_press: impl Fn() + 'static) -> impl IntoElement {
+pub(crate) fn remove_mark(label: impl Into<SharedString>, on_press: impl Fn() + 'static) -> impl IntoElement {
     button()
         .cursor_pointer()
         .on_press(on_press)
         .accessibility_label(label.into())
-        .size(px(20.0))
+        .size(px(REMOVE_MARK))
         .items_center()
         .justify_center()
         .rounded(px(4.0))

@@ -15,10 +15,10 @@ use tradelens_core::{
     time::{naive, to_ms},
 };
 
-use super::catalog_tags::catalog_tags;
+use super::{catalog_tags::catalog_tags, leaving};
 use crate::i18n::plural;
 use crate::{
-    format,
+    format, nav,
     store::{Reading, query, store, writer},
     ui::{
         chips::{Tone, chip, pnl_text},
@@ -124,11 +124,14 @@ pub(crate) fn missed() -> impl IntoElement {
     // Opens a missed trade in the form and scrolls the form into sight once it is drawn: the trader
     // read a press on a row whose form opened below the window as doing nothing.
     let pick = move |trade: MissedTrade| {
-        editing.set(Some(trade));
-        owner.run(|| {
-            spawn(async move {
-                next_frame().await;
-                reveal_form();
+        // The form on screen may hold something typed: it is asked about first.
+        nav::leave(move || {
+            editing.set(Some(trade));
+            owner.run(|| {
+                spawn(async move {
+                    next_frame().await;
+                    reveal_form();
+                });
             });
         });
     };
@@ -145,22 +148,26 @@ pub(crate) fn missed() -> impl IntoElement {
         t!("missed.title"),
         t!("missed.summary"),
         action_icon(Icon::Plus, t!("missed.record"), Variant::Primary, move || {
-            editing.set(None);
-            // A tile's filter would hide the trade about to be recorded.
-            narrowed.set(None);
-            fresh.set(true);
-            let press = presses.get_untracked().wrapping_add(1);
-            presses.set(press);
-            // The blank form is drawn in the next frame: its field takes the focus then, so the trader
-            // can type at once; the form stays marked as new for a moment.
-            spawn(async move {
-                next_frame().await;
-                reveal_form();
-                symbol_field.focus();
-                timer(FRESH_FOR).await;
-                if presses.get_untracked() == press {
-                    fresh.set(false);
-                }
+            nav::leave(move || {
+                editing.set(None);
+                // A tile's filter would hide the trade about to be recorded.
+                narrowed.set(None);
+                fresh.set(true);
+                let press = presses.get_untracked().wrapping_add(1);
+                presses.set(press);
+                // The blank form is drawn in the next frame: its field takes the focus then, so the trader
+                // can type at once; the form stays marked as new for a moment.
+                owner.run(|| {
+                    spawn(async move {
+                        next_frame().await;
+                        reveal_form();
+                        symbol_field.focus();
+                        timer(FRESH_FOR).await;
+                        if presses.get_untracked() == press {
+                            fresh.set(false);
+                        }
+                    });
+                });
             });
         }),
         view()
@@ -503,7 +510,30 @@ struct Fields {
     shots: Signal<Vec<Attachment>>,
 }
 
+/// What the fields hold as typed, to know whether they were touched.
+#[derive(Debug, Clone, PartialEq)]
+struct Typed {
+    texts: [String; 3],
+    side: Side,
+    prices: [Option<f64>; 4],
+    playbook: Option<i64>,
+    reason: Option<String>,
+    shots: Vec<Attachment>,
+}
+
 impl Fields {
+    /// What the fields hold now (nothing subscribes).
+    fn typed(&self) -> Typed {
+        Typed {
+            texts: [self.symbol, self.seen, self.notes].map(|field| field.get_untracked()),
+            side: self.side.get_untracked(),
+            prices: [self.entry, self.stop, self.target, self.outcome].map(|field| field.get_untracked()),
+            playbook: self.playbook.get_untracked(),
+            reason: self.reason.get_untracked(),
+            shots: self.shots.get_untracked(),
+        }
+    }
+
     fn of(base: &MissedTrade) -> Self {
         Self {
             symbol: signal(base.symbol.clone()),
@@ -563,6 +593,8 @@ fn form(
     let base = Rc::new(draft.unwrap_or_else(blank));
     let id = base.id;
     let fields = Fields::of(&base);
+    let untouched = fields.typed();
+    leaving::ask_when(move || fields.typed() != untouched);
     let error = signal(None::<String>);
     let busy = signal(false);
     let save = move || {

@@ -63,7 +63,10 @@ fn assert_mono(app: &mut Headless, text: &str, what: &str) {
     let is_mono = |screen: &nsh_testing::Screen| {
         screen
             .span_style(&format!("text:{text} >> nth=0"))
-            .is_ok_and(|style| style.font_family.is_some_and(|family| &*family.name() == "JetBrains Mono"))
+            // The theme names a list, as in CSS: its first family, the bundled one, is what draws.
+            .is_ok_and(|style| {
+                style.font_family.is_some_and(|family| family.name().split(',').next() == Some("JetBrains Mono"))
+            })
     };
     let waited = app.wait_until("the figure in mono", std::time::Duration::from_secs(5), is_mono);
     assert!(waited.is_ok(), "{what} ({text:?}) is a figure: rule 2 sets it in mono, not in {}", family_of(app, text));

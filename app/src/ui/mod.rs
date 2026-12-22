@@ -19,6 +19,7 @@ pub mod icons;
 pub(crate) mod layout;
 pub mod lines;
 pub(crate) mod list_item;
+pub(crate) mod menu;
 pub(crate) mod modal;
 pub(crate) mod month_grid;
 pub(crate) mod motion;

@@ -18,11 +18,13 @@ use tradelens_core::{
 use super::{
     account_picker::account_picker,
     account_trades::{self, AccountTrades},
+    leaving,
 };
 use crate::i18n::plural;
 use crate::{
     format::{self, MoneyColumn, Position, Sign},
-    insight, nav,
+    insight,
+    nav::{self, Onward},
     store::{AccountFilter, Reading, Writer, query, query_with, store, writer},
     ui::{
         chips::{Tone, chip, figure_text, pnl_text},
@@ -335,6 +337,8 @@ struct Session {
     dirty: Memo<bool>,
     status: Signal<String>,
     busy: Signal<bool>,
+    /// The last write did not go through.
+    failed: Signal<bool>,
 }
 
 impl Session {
@@ -347,11 +351,21 @@ impl Session {
                 values: fields.values.get(),
             } != saved.get()
         });
-        Self { fields, write, saved, context: signal(None), dirty, status: signal(String::new()), busy: signal(false) }
+        Self {
+            fields,
+            write,
+            saved,
+            context: signal(None),
+            dirty,
+            status: signal(String::new()),
+            busy: signal(false),
+            failed: signal(false),
+        }
     }
 
-    /// Writes `edits` as the note and the values of `at`.
-    fn persist(self, at: Context, edits: Edits) {
+    /// Writes `edits` as the note and the values of `at`, then runs `then`; a write that fails says so and
+    /// runs nothing.
+    fn persist(self, at: Context, edits: Edits, then: Onward) {
         self.busy.set(true);
         let (account, date) = at;
         let written = edits.clone();
@@ -367,9 +381,14 @@ impl Session {
                         if self.context.get_untracked() == Some(at) {
                             self.saved.set(written);
                         }
+                        self.failed.set(false);
                         self.status.set(t!("journal.autosaved", time = chrono::Local::now().format("%H:%M")));
+                        then();
                     }
-                    Err(error) => self.status.set(error),
+                    Err(error) => {
+                        self.failed.set(true);
+                        self.status.set(error);
+                    }
                 }
             },
         );
@@ -379,8 +398,22 @@ impl Session {
     fn save_now(self) {
         let Some(at) = self.context.get_untracked() else { return };
         if !self.busy.get_untracked() && self.dirty.get_untracked() {
-            self.persist(at, self.fields.edits());
+            self.persist(at, self.fields.edits(), Box::new(|| {}));
         }
+    }
+
+    /// Saves what the timer has not yet when another page is asked for, then lets it show. After a write that
+    /// failed, asks first.
+    fn save_before_leaving(self) {
+        leaving::save_first(
+            move || self.dirty.get_untracked() && self.context.get_untracked().is_some(),
+            move || self.failed.get_untracked(),
+            move |onward| {
+                if let Some(at) = self.context.get_untracked() {
+                    self.persist(at, self.fields.edits(), onward);
+                }
+            },
+        );
     }
 
     /// Shows what `data` reads. It replaces the form unless the form holds edits for the same
@@ -402,7 +435,7 @@ impl Session {
                     return;
                 }
                 if let Some(old) = current.filter(|old| *old != key && holds_edits) {
-                    self.persist(old, self.fields.edits());
+                    self.persist(old, self.fields.edits(), Box::new(|| {}));
                 }
                 batch(|| {
                     self.fields.adopt(&read);
@@ -435,6 +468,7 @@ pub(crate) fn journal() -> impl IntoElement {
     let session = Session::new(write);
     session.follow(data);
     set_interval(AUTOSAVE, move || session.save_now());
+    session.save_before_leaving();
     let (fields, dirty, status, busy) = (session.fields, session.dirty, session.status, session.busy);
     // The form is only offered once the day has been read: text typed before would be replaced by
     // what was read, and a press of "Ngày trước" would have nothing to save it under.
@@ -787,7 +821,10 @@ fn trade_row(trade: &DayTrade, column: MoneyColumn) -> impl IntoElement + use<> 
                     .text_xs()
                     .text_color(move || theme().muted_foreground),
                 )
-                .child(action(trade.symbol.clone(), Variant::Ghost, move || nav::show_trade(key.clone())))
+                .child(action(trade.symbol.clone(), Variant::Ghost, move || {
+                    let key = key.clone();
+                    nav::leave(move || nav::show_trade(key));
+                }))
                 .child(chip(trade.side.label(), if trade.side == Side::Long { Tone::Profit } else { Tone::Loss }))
                 .child(view().flex_1())
                 // With a money column the R is the secondary figure; alone it is the result.

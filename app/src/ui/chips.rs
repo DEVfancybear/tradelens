@@ -81,6 +81,11 @@ pub(crate) fn chip(label: impl Into<SharedString>, tone: Tone) -> impl IntoEleme
         )
 }
 
+/// The width of a [`chip`] that shows all of `label`, in points.
+pub(crate) fn chip_width(label: &str) -> f32 {
+    2.0 * 8.0 + tokens::medium_width(label, 12.0)
+}
+
 /// A profit or loss figure in the monospaced font: green with a plus, red with a minus.
 /// Colour and sign always go together, so the result never depends on colour alone.
 pub(crate) fn pnl_text(value: impl Fn() -> String + Clone + 'static) -> Text {
@@ -116,9 +121,10 @@ mod tests {
             .child(text("Inter ở đây"))
     }
 
+    /// The family the text is drawn in: the first of its list, the one the app bundles.
     fn family_of(app: &Headless, shown: &str) -> Option<String> {
         let style = app.screen().span_style(&format!("text:{shown}")).expect("the text is on screen");
-        style.font_family.map(|family| family.name().to_string())
+        style.font_family.and_then(|family| family.name().split(',').next().map(str::to_owned))
     }
 
     #[test]

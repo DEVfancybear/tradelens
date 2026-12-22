@@ -144,7 +144,7 @@ review.highlight.worst:
   en: "Worst"
 review.highlight.right_and_lost:
   vi: "Đúng kế hoạch, vẫn thua"
-  en: "Followed the plan, lost anyway"
+  en: "On plan, still lost"
 
 # The review queue.
 review.queue.title:

@@ -58,7 +58,7 @@ pub(crate) fn data_sources() -> impl IntoElement {
             .child(
                 view()
                     .flex_1()
-                    .min_w(px(560.0))
+                    .min_w(px(520.0))
                     .gap_6()
                     .child(super::mt5_connect::mt5_card())
                     .child(report_import_card())

@@ -177,3 +177,12 @@ manual_entry.kept.note:
 manual_entry.kept.link:
   vi: "Nhật ký và ảnh sửa ở trang lệnh"
   en: "Edit the journal and images on the trade page"
+manual_entry.still_open:
+  vi: "Lệnh đang mở"
+  en: "Still open"
+manual_entry.still_open.hint:
+  vi: "Chưa có giá ra và kết quả. Khi lệnh đóng, sửa lệnh và tắt mục này."
+  en: "No exit price or result yet. When the trade closes, edit it and turn this off."
+manual_entry.line.still_open:
+  vi: "Lệnh đang mở: kết quả tính khi lệnh đóng."
+  en: "The trade is still open: its result is calculated once it closes."

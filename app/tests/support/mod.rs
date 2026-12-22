@@ -67,6 +67,8 @@ impl Fixture {
             data_dir: Some(self.path().to_path_buf()),
             ..EngineConfig::new(nsh_testing::windowed_root::<nsh_app_tradelens::Workspace>())
         };
+        // Pages stand where they end up from their first frame: a press never chases one that is moving in.
+        config.environment.reduce_motion = true;
         tweak(&mut config);
         let mut app = Headless::start(config).expect("the app starts");
         // Not `wait_for` (a fixed 5 s): on a loaded machine the first frame alone took longer, and

@@ -16,6 +16,7 @@ mod data_sources;
 pub(crate) mod entry_plan;
 pub(crate) mod form_editor;
 mod journal;
+mod leaving;
 pub(crate) mod manual_entry;
 mod missed;
 mod mt5_connect;
@@ -27,6 +28,7 @@ pub(crate) mod search;
 mod settings;
 pub(crate) mod share;
 mod trade_detail;
+mod trade_menu;
 mod trades;
 
 pub(crate) use settings::follow_appearance;

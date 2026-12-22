@@ -12,7 +12,10 @@ use tradelens_core::{
     time::{Clock, format_duration},
 };
 
-use super::trade_detail::{JournalFields, journal_form};
+use super::{
+    leaving,
+    trade_detail::{JournalFields, journal_form},
+};
 use crate::{
     format::{self, Sign},
     journal_draft::Draft,
@@ -22,7 +25,7 @@ use crate::{
     ui::{
         controls::{Choice, Variant, action, action_icon, action_when, link, segmented, select_value, text_field},
         date_picker::{Moment, MomentValue, moment_field},
-        forms::{NumberRange, number_field_fluid},
+        forms::{NumberRange, number_field_fluid, switch_row},
         gallery::gallery,
         icons::Icon,
         parts::{card, error_line, error_note, page_with, warning_line},
@@ -62,6 +65,8 @@ struct TradeInput {
     side: Side,
     opened: MomentValue,
     closed: MomentValue,
+    /// The trade has not closed yet: what is typed of its exit and its result is left out.
+    still_open: bool,
     volume: Option<f64>,
     open_price: Option<f64>,
     close_price: Option<f64>,
@@ -176,8 +181,12 @@ fn positive(problems: &mut Vec<Problem>, value: Option<f64>, part: Part, what: &
 ///
 /// Nothing is required. A time with no day takes the other one whole (day and time of day), and a
 /// form with neither day is a trade of today; the trader fills in the rest later by editing it.
-/// Neither time may be later than now: a journal holds trades that happened.
+/// Neither time may be later than now: a journal holds trades that happened. A trade still open has
+/// no exit: its form shows none, and what was typed there before is not looked at.
 fn build_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Problem>> {
+    if input.still_open {
+        return build_open_trade(input, zone);
+    }
     let mut problems = Vec::new();
     let volume = positive(&mut problems, input.volume, Part::Volume, &t!("manual_entry.field.volume"));
     let open_price = positive(&mut problems, input.open_price, Part::OpenPrice, &t!("manual_entry.field.open_price"));
@@ -240,10 +249,46 @@ fn build_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Proble
     Ok(trade)
 }
 
+/// [`build_trade`] for a trade that has not closed yet: its entry, its levels and nothing else.
+fn build_open_trade(input: &TradeInput, zone: Zone) -> Result<ManualTrade, Vec<Problem>> {
+    let mut problems = Vec::new();
+    let volume = positive(&mut problems, input.volume, Part::Volume, &t!("manual_entry.field.volume"));
+    let open_price = positive(&mut problems, input.open_price, Part::OpenPrice, &t!("manual_entry.field.open_price"));
+    let day = input.opened.day.unwrap_or(zone.today);
+    let open_time = zone.clock.server_ms(day.and_time(input.opened.time.unwrap_or(chrono::NaiveTime::MIN)));
+    if open_time > zone.now {
+        problems.push(Problem::new(Part::Opened, t!("manual_entry.problem.opened_in_future")));
+    }
+    if !problems.is_empty() {
+        problems.sort_by_key(|problem| problem.part.rank(zone.lead));
+        return Err(problems);
+    }
+    let day_only = zone.lead == Lead::R || zone.date_only_ok || input.opened.day.is_none();
+    Ok(ManualTrade {
+        symbol: input.symbol.trim().to_owned(),
+        side: input.side,
+        volume,
+        open_time,
+        open_price,
+        close_time: None,
+        close_price: None,
+        date_only: day_only && input.opened.time.is_none(),
+        sl: input.sl.unwrap_or(0.0),
+        tp: input.tp.unwrap_or(0.0),
+        profit: None,
+        commission: 0.0,
+        swap: 0.0,
+        result_r: None,
+    })
+}
+
 /// What the "tự tính" line says of the form so far: the result after costs, how long the trade was
 /// held and its R (the one typed, else the one the prices and the stop say), as far as the form
 /// has what they need.
 fn computed_line(input: &TradeInput, zone: Zone, currency: &str) -> String {
+    if input.still_open {
+        return t!("manual_entry.line.still_open");
+    }
     let mut parts: Vec<String> = Vec::new();
     if let Some(profit) = input.profit {
         let net = profit + input.commission.unwrap_or(0.0) + input.swap.unwrap_or(0.0);
@@ -320,6 +365,7 @@ struct Inputs {
     side: Signal<Side>,
     opened: Moment,
     closed: Moment,
+    still_open: Signal<bool>,
     volume: Signal<Option<f64>>,
     open_price: Signal<Option<f64>>,
     close_price: Signal<Option<f64>>,
@@ -343,6 +389,7 @@ impl Inputs {
             side: signal(Side::Long),
             opened: Moment::new(MomentValue::default()),
             closed: Moment::new(MomentValue::default()),
+            still_open: signal(false),
             volume: signal(None),
             open_price: signal(None),
             close_price: signal(None),
@@ -370,7 +417,8 @@ impl Inputs {
             symbol: signal(trade.symbol.clone()),
             side: signal(trade.side),
             opened: Moment::new(moment(trade.open_time)),
-            closed: Moment::new(moment(trade.close_time.unwrap_or(trade.open_time))),
+            closed: Moment::new(trade.close_time.map_or_else(MomentValue::default, moment)),
+            still_open: signal(trade.close_time.is_none()),
             volume: signal(trade.volume),
             open_price: signal(trade.open_price),
             close_price: signal(trade.close_price),
@@ -389,6 +437,7 @@ impl Inputs {
             side: self.side.get_untracked(),
             opened: self.opened.value(),
             closed: self.closed.value(),
+            still_open: self.still_open.get_untracked(),
             volume: self.volume.get_untracked(),
             open_price: self.open_price.get_untracked(),
             close_price: self.close_price.get_untracked(),
@@ -408,6 +457,7 @@ impl Inputs {
             side: self.side.get(),
             opened: self.opened.tracked(),
             closed: self.closed.tracked(),
+            still_open: self.still_open.get(),
             volume: self.volume.get(),
             open_price: self.open_price.get(),
             close_price: self.close_price.get(),
@@ -425,6 +475,7 @@ impl Inputs {
     fn checked(&self, zone: Zone) -> Option<ManualTrade> {
         let stuck: Vec<Part> = [(Part::Opened, &self.opened), (Part::Closed, &self.closed)]
             .into_iter()
+            .filter(|(part, _)| *part == Part::Opened || !self.still_open.get_untracked())
             .filter(|(_, moment)| moment.problem().is_some())
             .map(|(part, _)| part)
             .collect();
@@ -459,7 +510,9 @@ impl Inputs {
     /// Makes every field forget what was said about it when it is edited. Call once, while the page is built.
     fn watching(self) -> Self {
         self.forget_on_edit(Part::Opened, move || self.opened.tracked());
-        self.forget_on_edit(Part::Closed, move || (self.opened.tracked(), self.closed.tracked()));
+        self.forget_on_edit(Part::Closed, move || {
+            (self.opened.tracked(), self.closed.tracked(), self.still_open.get())
+        });
         self.forget_on_edit(Part::Volume, move || self.volume.get());
         self.forget_on_edit(Part::OpenPrice, move || self.open_price.get());
         self.forget_on_edit(Part::ClosePrice, move || self.close_price.get());
@@ -537,6 +590,11 @@ fn entry_page(round: Signal<u32>, notice: Signal<Option<String>>) -> impl IntoEl
     let busy = signal(false);
     let failure = signal(None::<String>);
     let shot_count = computed(move || shots.with(Vec::len));
+    // Going elsewhere with something typed asks first: there may not be a whole trade to save yet.
+    let blank = inputs.input();
+    leaving::ask_when(move || {
+        inputs.input() != blank || fields.draft() != Draft::default() || !shots.with_untracked(Vec::is_empty)
+    });
     let save = move |after: After| {
         if busy.get_untracked() {
             return;
@@ -717,10 +775,14 @@ fn edit_page(key: &TradeKey, stored: &ManualTrade) -> impl IntoElement {
     let account_row = snapshot.accounts.iter().find(|a| a.id == key.account_id);
     let clock = typed_clock(&snapshot, account_row);
     let inputs = Inputs::of(key.account_id.to_string(), stored, clock).watching();
+    let as_stored = inputs.input();
+    leaving::ask_when(move || inputs.input() != as_stored);
     // A trade that lacks something (money, a lot, prices, a time of day) leads with its R, as one
     // kept in R; one that has everything is shown as it was typed.
-    let complete =
-        stored.profit.is_some() && stored.volume.is_some() && stored.open_price.is_some() && !stored.date_only;
+    let complete = (stored.profit.is_some() || stored.close_time.is_none())
+        && stored.volume.is_some()
+        && stored.open_price.is_some()
+        && !stored.date_only;
     let lead = if complete { Lead::Money } else { Lead::R };
     let zone = Zone { date_only_ok: stored.date_only, ..Zone::of(&snapshot, account_row, lead) };
     let account = account_row.map_or_else(|| t!("manual_entry.account_n", id = key.account_id), Account::title);
@@ -886,6 +948,11 @@ fn who_row(inputs: Inputs, account_title: String, mode: TradeMode) -> impl IntoE
         ))
 }
 
+/// A part of the form about the exit or the result: gone while the trade is still open.
+fn once_closed(inputs: Inputs, part: impl Fn() -> AnyElement + 'static) -> impl IntoElement {
+    dynamic(move || (!inputs.still_open.get()).then(|| untracked(&part)))
+}
+
 /// When the trade opened and closed, and how big it was.
 fn when_row(inputs: Inputs) -> impl IntoElement {
     view()
@@ -898,12 +965,15 @@ fn when_row(inputs: Inputs) -> impl IntoElement {
             t!("manual_entry.field.opened"),
             moment_field(t!("manual_entry.field.opened"), t!("manual_entry.field.opened_time"), inputs.opened),
         ))
-        .child(checked_field(
-            inputs,
-            Part::Closed,
-            t!("manual_entry.field.closed"),
-            moment_field(t!("manual_entry.field.closed"), t!("manual_entry.field.closed_time"), inputs.closed),
-        ))
+        .child(once_closed(inputs, move || {
+            checked_field(
+                inputs,
+                Part::Closed,
+                t!("manual_entry.field.closed"),
+                moment_field(t!("manual_entry.field.closed"), t!("manual_entry.field.closed_time"), inputs.closed),
+            )
+            .into_element()
+        }))
         .child(number(inputs, Some(Part::Volume), t!("manual_entry.field.volume"), Some("lot"), inputs.volume, 0.01))
 }
 
@@ -944,7 +1014,7 @@ fn trade_card(inputs: Inputs, account_title: String, mode: TradeMode) -> impl In
             .child(who_row(inputs, account_title, mode))
             .child(dynamic(move || {
                 // A journal kept in R: its result leads, and the rest says it is optional.
-                leads_r.get().then(|| {
+                (leads_r.get() && !inputs.still_open.get()).then(|| {
                     untracked(|| {
                         view().gap_2().child(r_row(inputs)).child(
                             text(t!("manual_entry.r_note")).text_xs().text_color(move || theme().muted_foreground),
@@ -952,6 +1022,12 @@ fn trade_card(inputs: Inputs, account_title: String, mode: TradeMode) -> impl In
                     })
                 })
             }))
+            .child(switch_row(
+                t!("manual_entry.still_open"),
+                Some(t!("manual_entry.still_open.hint")),
+                move || inputs.still_open.get(),
+                move |on| inputs.still_open.set(on),
+            ))
             .child(when_row(inputs))
             .child(
                 view()
@@ -966,18 +1042,21 @@ fn trade_card(inputs: Inputs, account_title: String, mode: TradeMode) -> impl In
                         inputs.open_price,
                         0.01,
                     ))
-                    .child(number(
-                        inputs,
-                        Some(Part::ClosePrice),
-                        t!("manual_entry.field.close_price"),
-                        None,
-                        inputs.close_price,
-                        0.01,
-                    ))
+                    .child(once_closed(inputs, move || {
+                        number(
+                            inputs,
+                            Some(Part::ClosePrice),
+                            t!("manual_entry.field.close_price"),
+                            None,
+                            inputs.close_price,
+                            0.01,
+                        )
+                        .into_element()
+                    }))
                     .child(number(inputs, None, "Stop loss", None, inputs.sl, 0.01))
                     .child(number(inputs, None, "Take profit", None, inputs.tp, 0.01)),
             )
-            .child(
+            .child(once_closed(inputs, move || {
                 view()
                     .flex_row()
                     .flex_wrap()
@@ -991,9 +1070,12 @@ fn trade_card(inputs: Inputs, account_title: String, mode: TradeMode) -> impl In
                         1.0,
                     ))
                     .child(number(inputs, None, "Commission", None, inputs.commission, 0.1))
-                    .child(number(inputs, None, "Swap", None, inputs.swap, 0.1)),
-            )
-            .child(dynamic(move || leads_money.get().then(|| untracked(|| r_row(inputs)))))
+                    .child(number(inputs, None, "Swap", None, inputs.swap, 0.1))
+                    .into_element()
+            }))
+            .child(dynamic(move || {
+                (leads_money.get() && !inputs.still_open.get()).then(|| untracked(|| r_row(inputs)))
+            }))
             .child(
                 view().p_3().rounded(move || theme().radius).border_1().border_color(move || theme().border).child(
                     text(move || preview_line(store, inputs, lead()))
@@ -1029,6 +1111,7 @@ mod tests {
             side: Side::Short,
             opened: moment(20, 16, 5),
             closed: moment(20, 17, 40),
+            still_open: false,
             volume: Some(0.8),
             open_price: Some(1.2684),
             close_price: Some(1.2651),
@@ -1069,7 +1152,7 @@ mod tests {
             assert_eq!(trade.side, Side::Short);
             assert_eq!(trade.tp, 0.0, "a level left empty is 0, which means none");
             assert_eq!(trade.swap, 0.0);
-            assert_eq!(trade.close_time.map(|at| (at - trade.open_time) / 60_000), Some(95));
+            assert_eq!(trade.close_time.map(|closed| (closed - trade.open_time) / 60_000), Some(95));
             assert_eq!(trade.result_r, None, "the R is read from the stop, not stored, unless the trader typed one");
             assert_eq!(
                 computed_line(&input(), zone(Lead::Money), "USD"),
@@ -1212,6 +1295,7 @@ mod tests {
             let empty = TradeInput {
                 symbol: "  ".into(),
                 side: Side::Long,
+                still_open: false,
                 opened: MomentValue::default(),
                 closed: MomentValue::default(),
                 volume: None,
@@ -1235,6 +1319,22 @@ mod tests {
                 assert!(trade.date_only, "no time of day was typed");
                 assert_eq!((trade.volume, trade.profit, trade.result_r), (None, None, None));
             }
+        });
+    }
+
+    #[test]
+    fn a_trade_still_open_is_kept_by_its_entry_and_its_levels_alone() {
+        in_vietnamese(|| {
+            // What was typed for the exit before the switch was turned on is not stored.
+            let open = TradeInput { still_open: true, ..input() };
+            let trade = build_trade(&open, zone(Lead::Money)).expect("valid");
+            assert_eq!((trade.close_time, trade.close_price), (None, None));
+            assert_eq!((trade.profit, trade.result_r, trade.commission), (None, None, 0.0));
+            assert_eq!((trade.open_price, trade.sl), (open.open_price, open.sl.unwrap_or(0.0)));
+            assert!(!trade.gaps().has(tradelens_core::Gaps::PRICE), "an exit that has not come is no gap");
+            let tomorrow = TradeInput { opened: moment(26, 8, 0), ..open };
+            let refused = build_trade(&tomorrow, zone(Lead::Money)).expect_err("refused");
+            assert_eq!(refused[0].part, Part::Opened);
         });
     }
 

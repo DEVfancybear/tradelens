@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::NaiveDate;
-use nsh_core::{Cursor, MountItem, NodeId};
+use nsh_core::{Cursor, MountItem, NodeId, platform::Os};
 use nsh_testing::{DialogAnswer, Headless};
 use tradelens_core::{Db, Deal, DealBatch, DealEntry, DealKind, model::AccountInfo};
 
@@ -101,13 +101,17 @@ fn watch_cursors(app: &mut Headless) -> Cursors {
 #[test]
 fn what_can_be_pressed_shows_the_pointing_hand_and_a_disabled_button_does_not() {
     let fixture = Fixture::new();
-    let mut app = fixture.start(1280.0, 800.0, |_| {});
+    // A desktop: only one has a pointer to rest on something.
+    let mut app = fixture.start(1280.0, 800.0, |config| config.environment.os = Os::Linux);
     let cursors = watch_cursors(&mut app);
     app.press("role:button[Đăng nhập & sync]").expect("the cloud row");
     app.wait_for("Sync ngay").expect("the page");
     app.press("role:button[Tài khoản & kỷ luật]").expect("the accounts row");
     app.press("role:button[Đăng nhập & sync]").expect("back");
     app.wait_for("Sync ngay").expect("the page again");
+    // Its look is the same on every page (the mark of the page on screen is a view of its own): the pointer
+    // over it is what gives it a style again.
+    app.hover("role:button[Đăng nhập & sync]").expect("the pointer over the row");
     let cursor_of = |selector: &str| {
         let id = app.screen().id(selector).unwrap_or_else(|e| panic!("{selector}: {e}"));
         cursors.lock().expect("lock").get(&id).copied()

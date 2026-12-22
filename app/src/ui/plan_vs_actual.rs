@@ -83,8 +83,8 @@ pub(crate) fn plan_rows(plan: &EntryPlan, trade: &Trade, currency: &str, digits:
         gap,
         tone,
     };
-    // A trade whose source gave no prices has nothing to set the plan against.
-    let known = |shown: String| if trade.prices_known() { shown } else { NONE.to_owned() };
+    // A trade whose source gave no entry has nothing to set the plan against.
+    let known = |shown: String| if trade.entry_known() { shown } else { NONE.to_owned() };
 
     let (entry_gap, entry_tone) = match review.entry_slippage {
         Some(slip) if !negligible(slip, digits) => {

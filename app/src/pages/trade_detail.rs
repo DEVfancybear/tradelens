@@ -16,14 +16,15 @@ use tradelens_core::{
 
 use super::{
     catalog_tags::catalog_tags,
-    entry_plan,
+    entry_plan, leaving,
     share::{self, ShareTarget},
 };
 use crate::i18n::plural;
 use crate::{
     format::{self, Sign},
     journal_draft::{Draft, added, key_of_choice, key_or_empty, removed, suggested_exit, ticked, unticked, with_value},
-    nav,
+    nav::{self, Onward},
+    shell::page_is_covered,
     snapshot::TradeRow,
     store::{Reading, Store, Writer, query, store, writer},
     ui::{
@@ -41,9 +42,6 @@ use crate::{
         theme as tokens,
     },
 };
-
-/// What runs once a save has gone through.
-type Then = Box<dyn FnOnce()>;
 
 /// The page of one trade, or what to do when the trade is not there.
 pub(crate) fn trade_detail(key: TradeKey) -> impl IntoElement {
@@ -169,7 +167,7 @@ impl JournalFields {
     }
 }
 
-/// The edits of one page: whether they are saved, saving them, and leaving the page safely.
+/// The edits of one page: whether they are saved, and saving them.
 struct Editor {
     fields: JournalFields,
     /// The fields differ from what was last saved.
@@ -177,9 +175,7 @@ struct Editor {
     busy: Signal<bool>,
     failure: Signal<Option<String>>,
     /// Saves the edits, then runs `then`; a failed save leaves the page as it is.
-    persist: Rc<dyn Fn(Then)>,
-    /// Runs `then` after saving, when something changed; at once when nothing did.
-    leave: Rc<dyn Fn(Then)>,
+    persist: Rc<dyn Fn(Onward)>,
 }
 
 impl Editor {
@@ -194,9 +190,9 @@ impl Editor {
         let dirty = computed(move || fields.draft() != saved.get());
         let busy = signal(false);
         let failure = signal(None::<String>);
-        let persist: Rc<dyn Fn(Then)> = {
+        let persist: Rc<dyn Fn(Onward)> = {
             let key = Rc::clone(key);
-            Rc::new(move |then: Then| {
+            Rc::new(move |then: Onward| {
                 if busy.get_untracked() {
                     return;
                 }
@@ -225,11 +221,12 @@ impl Editor {
                 );
             })
         };
-        let leave: Rc<dyn Fn(Then)> = {
+        // Every way out of the page saves the edits first: its own buttons, the sidebar, a shortcut.
+        leaving::save_first(move || dirty.get_untracked(), move || failure.with_untracked(Option::is_some), {
             let persist = Rc::clone(&persist);
-            Rc::new(move |go: Then| if dirty.get_untracked() { persist(go) } else { go() })
-        };
-        Self { fields, dirty, busy, failure, persist, leave }
+            move |onward| persist(onward)
+        });
+        Self { fields, dirty, busy, failure, persist }
     }
 
     /// What the line under the form says about the edits.
@@ -252,37 +249,32 @@ impl Editor {
         let persist = Rc::clone(&self.persist);
         move || persist(Box::new(|| {}))
     }
+}
 
-    fn back(&self) -> impl Fn() + use<> {
-        let leave = Rc::clone(&self.leave);
-        move || leave(Box::new(nav::close_trade))
-    }
-
-    /// The button that goes `step` trades away in the list (which runs newest first).
-    fn step_button(&self, key: &Rc<TradeKey>, label: String, step: isize) -> impl IntoElement + use<> {
-        let (leave, key) = (Rc::clone(&self.leave), Rc::clone(key));
-        action(label, Variant::Secondary, move || {
-            let snapshot = store().snapshot_now();
-            let target = snapshot
-                .rows
-                .iter()
-                .position(|r| r.key() == &*key)
-                .and_then(|at| at.checked_add_signed(step))
-                .and_then(|at| snapshot.rows.get(at))
-                .map(|r| r.key().clone());
-            if let Some(target) = target {
-                leave(Box::new(move || nav::show_trade(target)));
-            }
-        })
-    }
-
-    /// The link to the form editor: saves first, so no edit is lost to the page it replaces.
-    fn form_editor_link(&self) -> impl IntoElement + use<> {
-        let leave = Rc::clone(&self.leave);
-        action(t!("trade_detail.customize_form"), Variant::Ghost, move || {
-            leave(Box::new(|| nav::open_form_editor(FieldScope::Trade)));
-        })
-    }
+/// The button that goes `step` trades away in the list (which runs newest first), and the key `stroke` that
+/// does the same while nothing is being typed.
+fn step_button(key: &Rc<TradeKey>, label: String, stroke: &str, step: isize) -> impl IntoElement + use<> {
+    let (key, store) = (Rc::clone(key), store());
+    let go = Rc::new(move || {
+        let snapshot = store.snapshot_now();
+        let target = snapshot
+            .rows
+            .iter()
+            .position(|r| r.key() == &*key)
+            .and_then(|at| at.checked_add_signed(step))
+            .and_then(|at| snapshot.rows.get(at))
+            .map(|r| r.key().clone());
+        if let Some(target) = target {
+            nav::leave(move || nav::show_trade(target));
+        }
+    });
+    let by_key = Rc::clone(&go);
+    on_key(stroke, move |_| {
+        if !page_is_covered() {
+            by_key();
+        }
+    });
+    action(label, Variant::Secondary, move || go())
 }
 
 fn found_page(key: TradeKey, row: Memo<Option<TradeRow>>) -> impl IntoElement {
@@ -306,12 +298,12 @@ fn found_page(key: TradeKey, row: Memo<Option<TradeRow>>) -> impl IntoElement {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(edit_button(&key, row, &editor))
+            .child(edit_button(&key, row))
             .child(delete_button(&key, row, editor.failure))
             .child(manage_button(&key))
             .child(share_button(&key, row))
             .child(action_when(t!("common.save"), Variant::Primary, move || dirty.get() && !busy.get(), editor.save())),
-        view().gap_4().child(breadcrumb(row, editor.back())).child(
+        view().gap_4().child(breadcrumb(row, || nav::leave(nav::close_trade))).child(
             view()
                 .flex_row()
                 .flex_wrap()
@@ -330,11 +322,11 @@ fn found_page(key: TradeKey, row: Memo<Option<TradeRow>>) -> impl IntoElement {
                             from_row(row, |r| r.origin == Origin::Mt5).then(|| deals_card(row))
                         })),
                 )
-                .child(view().w(px(520.0)).child(journal_card(
+                .child(view().w(px(480.0)).child(journal_card(
                     &editor,
                     row,
-                    editor.step_button(&key, t!("trade_detail.previous"), 1),
-                    editor.step_button(&key, t!("trade_detail.next"), -1),
+                    step_button(&key, t!("trade_detail.previous"), "k", 1),
+                    step_button(&key, t!("trade_detail.next"), "j", -1),
                 ))),
         ),
     )
@@ -343,13 +335,13 @@ fn found_page(key: TradeKey, row: Memo<Option<TradeRow>>) -> impl IntoElement {
 /// "Sửa lệnh" (Edit trade, and Ctrl+E): the form of the trade's facts, for a trade the trader typed or imported
 /// from their journal. A trade of the terminal has no such button: its facts are the terminal's.
 /// The journal is saved first, so that no edit is lost to the form that replaces the page.
-fn edit_button(key: &Rc<TradeKey>, row: Memo<Option<TradeRow>>, editor: &Editor) -> impl IntoElement {
+fn edit_button(key: &Rc<TradeKey>, row: Memo<Option<TradeRow>>) -> impl IntoElement {
     let open = {
-        let (leave, key) = (Rc::clone(&editor.leave), Rc::clone(key));
+        let key = Rc::clone(key);
         Rc::new(move || {
             if row.with_untracked(|r| r.as_ref().is_some_and(|r| r.origin.is_editable())) {
                 let key = (*key).clone();
-                leave(Box::new(move || nav::open_edit_trade(key)));
+                nav::leave(move || nav::open_edit_trade(key));
             }
         })
     };
@@ -568,24 +560,25 @@ fn facts_of(row: &TradeRow) -> Facts {
     let trade = &row.trade;
     let known = |shown: String, is_known: bool| if is_known { shown } else { UNKNOWN.to_owned() };
     let money = |value: f64| known(format::money(value, Sign::OnlyNegative, &row.currency), trade.money_known());
-    let prices = trade.prices_known();
+    // Each price by itself: one that was not given is 0, and says nothing about the other.
+    let has_entry = trade.entry_known();
     Facts {
         opened: moment(row, row.opened()),
         closed: row.closed().map_or_else(|| t!("trade_detail.state.open"), |at| moment(row, at)),
         hold: trade.hold_secs().map_or_else(|| UNKNOWN.to_owned(), format_duration),
         volume: known(t!("trade_detail.volume_lots", lots = format::lots(trade.volume)), trade.volume_known()),
-        open_price: known(format::price_to(trade.open_price, row.digits), prices),
-        close_price: known(
-            trade.close_price.map_or_else(|| UNKNOWN.to_owned(), |p| format::price_to(p, row.digits)),
-            prices,
-        ),
-        stop_loss: known(format::level_to(trade.sl, row.digits), prices),
-        take_profit: known(format::level_to(trade.tp, row.digits), prices),
+        open_price: known(format::price_to(trade.open_price, row.digits), has_entry),
+        close_price: trade
+            .close_price
+            .filter(|price| *price > 0.0)
+            .map_or_else(|| UNKNOWN.to_owned(), |price| format::price_to(price, row.digits)),
+        stop_loss: known(format::level_to(trade.sl, row.digits), has_entry),
+        take_profit: known(format::level_to(trade.tp, row.digits), has_entry),
         risk: known(
             trade
                 .risk
                 .map_or_else(|| UNKNOWN.to_owned(), |risk| format::money(risk, Sign::OnlyNegative, &row.currency)),
-            prices && trade.money_known(),
+            trade.prices_known() && trade.money_known(),
         ),
         commission: money(trade.commission + trade.fee),
         swap: money(trade.swap),
@@ -683,7 +676,6 @@ fn screenshots_card(key: &Rc<TradeKey>, failure: Signal<Option<String>>) -> impl
     )
 }
 
-/// How many chart images there are: "3 ảnh" ("3 images").
 fn shots_count(count: usize) -> String {
     if count == 1 { t!("trade_detail.shots_one") } else { t!("trade_detail.shots_many", n = count) }
 }
@@ -724,11 +716,7 @@ fn deals_card(row: Memo<Option<TradeRow>>) -> impl IntoElement {
                             _ => format::money(d.profit, Sign::Always, &r.currency),
                         };
                         let lots = if d.gaps.has(Gaps::VOLUME) { "—".to_owned() } else { format::lots(d.volume) };
-                        let price = if d.gaps.has(Gaps::PRICE) {
-                            "—".to_owned()
-                        } else {
-                            format::price_to(d.price, r.digits)
-                        };
+                        let price = if d.price > 0.0 { format::price_to(d.price, r.digits) } else { "—".to_owned() };
                         (at, entry_label(d.entry), d.kind, lots, price, profit)
                     })
                     .collect::<Vec<_>>()
@@ -1093,14 +1081,11 @@ fn journal_card(
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(save_status(editor.status()).text_xs())
-                        .child(editor.form_editor_link()),
-                )
+                .child(view().flex_row().items_center().gap_1().child(save_status(editor.status()).text_xs()).child(
+                    action(t!("trade_detail.customize_form"), Variant::Ghost, || {
+                        nav::leave(|| nav::open_form_editor(FieldScope::Trade));
+                    }),
+                ))
                 .child(view().flex_row().gap_2().child(older).child(newer)),
         ),
     )

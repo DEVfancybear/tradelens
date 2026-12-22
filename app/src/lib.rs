@@ -176,8 +176,10 @@ mod tests {
         let tokens = nsh_base::tokens_of(Some(include_str!("../theme.json"))).expect("theme.json parses");
         for token in [nsh_core::element::FONT_SANS, nsh_core::element::FONT_MONO] {
             let named = tokens.font(token).unwrap_or_else(|| panic!("theme.json has `{token}`"));
+            // The token is a list, as in CSS: what draws is its first family, the bundled one.
+            let first = named.split(',').next().map(str::trim);
             assert!(
-                families.iter().any(|family| family == &**named),
+                families.iter().any(|family| Some(family.as_str()) == first),
                 "`{token}` names {named:?}, but the registered families are {families:?}"
             );
         }

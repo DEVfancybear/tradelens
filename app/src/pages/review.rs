@@ -1,5 +1,5 @@
 //! Tổng kết & xem lại (Review): the week/month review questions, the review queue, the note templates.
-//! Design: `docs/design/screens/review.html`. The AI summary is not built yet: a disabled card.
+//! Design: `docs/design/screens/review.html`.
 
 use std::collections::BTreeSet;
 
@@ -14,21 +14,22 @@ use tradelens_core::{
 
 use super::{
     account_picker::account_picker,
+    leaving,
     share::{self, PRIVACY_CHOICES, ShareTarget, privacy_label},
 };
 use crate::i18n::plural;
 use crate::{
     format::{self, Sign},
     insight, month_report,
-    nav::{self, Route},
+    nav::{self, Onward, Route},
     snapshot::Snapshot,
     store::{Reading, query, query_with, store, writer},
     trade_list::{Filter, Focus},
     ui::{
-        chips::{Tone, chip, pnl_text},
+        chips::{Tone, chip, chip_width, pnl_text},
         controls::{
-            Variant, action, action_icon, action_icon_when, action_when, add_field, icon_action, rating, segmented,
-            textarea,
+            Variant, action, action_icon, action_icon_when, action_when, add_field, cell_button, icon_action, rating,
+            segmented, textarea,
         },
         date_picker::{DatePick, date_pick, date_trigger},
         icons::Icon,
@@ -131,7 +132,7 @@ pub(crate) fn review() -> impl IntoElement {
                 .child(
                     view()
                         .flex_1()
-                        .min_w(px(560.0))
+                        .min_w(px(520.0))
                         .gap_6()
                         .child(questions_card(period, anchor))
                         .child(highlights_card(period, anchor)),
@@ -486,7 +487,7 @@ fn figures_row(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoEl
             let period = period.get_untracked();
             let (first, _) = period.bounds(anchor.get_untracked());
             store.trade_filter.set(filter_behind(&store.snapshot_now(), period, first, behind));
-            nav::go(Route::Trades);
+            nav::leave(|| nav::go(Route::Trades));
         }
     };
     view()
@@ -719,7 +720,7 @@ fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiti
             }
         });
     });
-    let save = move || {
+    let save_then = move |then: Onward| {
         let review = current();
         busy.set(true);
         failure.set(None);
@@ -733,41 +734,27 @@ fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiti
                     return;
                 }
                 match result {
-                    Ok(_) => saved.set(stored),
+                    Ok(_) => {
+                        saved.set(stored);
+                        then();
+                    }
                     Err(message) => failure.set(Some(message)),
                 }
             },
         );
     };
-    // While the period asked for is read, the boxes hold the one before: what is typed there would be
-    // replaced unsaved once the read lands, so they take nothing until then.
-    let inputs = view()
-        .gap_4()
-        .pointer_events(move || if waiting.get() { PointerEvents::None } else { PointerEvents::Auto })
-        .style_when(move || waiting.get(), |s| s.opacity(0.6))
-        .child(answer_rows(answers, waiting))
-        .child(add_field(t!("review.add_question"), t!("review.add_question_placeholder"), move |typed| {
-            let prompt = typed.trim().to_owned();
-            if !prompt.is_empty() && !waiting.get_untracked() {
-                answers.update(|a| a.push((prompt, String::new())));
+    let save = move || save_then(Box::new(|| {}));
+    // Another page asked for: the answers are saved first, as the page of a trade does with its journal.
+    leaving::save_first(
+        move || dirty.get_untracked(),
+        move || failure.with_untracked(Option::is_some),
+        move |onward| {
+            if !busy.get_untracked() {
+                save_then(onward);
             }
-        }))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(text(t!("review.grade_caption")).text_xs().text_color(move || theme().muted_foreground))
-                .child(rating(
-                    t!("review.grade"),
-                    move || grade.get(),
-                    move |next| {
-                        if !waiting.get_untracked() {
-                            grade.set(next);
-                        }
-                    },
-                )),
-        );
+        },
+    );
+    let inputs = answer_inputs(answers, grade, waiting);
     view().gap_4().child(inputs).child(dynamic(move || failure.get().map(error_line))).child(
         view()
             .flex_row()
@@ -796,6 +783,40 @@ fn answers_form(first: PeriodReview, latest: Signal<Option<PeriodReview>>, waiti
     )
 }
 
+/// The questions with their answers, the field that adds one, and the discipline grade.
+///
+/// While the period asked for is read, the boxes hold the one before: what is typed there would be
+/// replaced unsaved once the read lands, so they take nothing until then.
+fn answer_inputs(answers: Signal<Vec<(String, String)>>, grade: Signal<u8>, waiting: Memo<bool>) -> impl IntoElement {
+    view()
+        .gap_4()
+        .pointer_events(move || if waiting.get() { PointerEvents::None } else { PointerEvents::Auto })
+        .style_when(move || waiting.get(), |s| s.opacity(0.6))
+        .child(answer_rows(answers, waiting))
+        .child(add_field(t!("review.add_question"), t!("review.add_question_placeholder"), move |typed| {
+            let prompt = typed.trim().to_owned();
+            if !prompt.is_empty() && !waiting.get_untracked() {
+                answers.update(|a| a.push((prompt, String::new())));
+            }
+        }))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(text(t!("review.grade_caption")).text_xs().text_color(move || theme().muted_foreground))
+                .child(rating(
+                    t!("review.grade"),
+                    move || grade.get(),
+                    move |next| {
+                        if !waiting.get_untracked() {
+                            grade.set(next);
+                        }
+                    },
+                )),
+        )
+}
+
 // --- the standout trades ------------------------------------------------------------------------
 
 /// A row of "Lệnh nổi bật" as it is shown.
@@ -808,6 +829,11 @@ struct HighlightRow {
     r: String,
     net: String,
 }
+
+/// The figures of "Lệnh nổi bật", in points: an R of two digits and a net of five. With them, a main column of
+/// the default window has room for the longest label and a trade beside it.
+const HIGHLIGHT_R: f32 = 56.0;
+const HIGHLIGHT_NET: f32 = 88.0;
 
 fn highlights_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl IntoElement {
     let store = store();
@@ -839,27 +865,30 @@ fn highlights_card(period: Signal<Period>, anchor: Signal<NaiveDate>) -> impl In
                     return empty_state(t!("review.highlights_empty"), t!("review.highlights_empty_hint"))
                         .into_element();
                 }
+                let labels = picked.iter().map(|row| chip_width(&row.kind.label())).fold(0.0, f32::max);
                 mini_table(
                     vec![
-                        Column::start(t!("review.column.trade")),
-                        Column::start("Setup"),
-                        Column::end("R"),
-                        Column::end("Net"),
+                        Column::start("").width(labels),
+                        Column::start(t!("review.column.trade")).grows(),
+                        Column::end("R").width(HIGHLIGHT_R),
+                        Column::end("Net").width(HIGHLIGHT_NET),
                     ],
                     picked
                         .into_iter()
                         .map(|HighlightRow { kind, key, title, setup, r, net }| {
+                            let muted = move || theme().muted_foreground;
                             vec![
+                                chip(kind.label(), kind.tone()).into_element(),
                                 view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(chip(kind.label(), kind.tone()))
-                                    .child(action(title, Variant::Ghost, move || {
-                                        nav::show_trade(key.clone());
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .py(px(6.0))
+                                    .child(cell_button(title, move || {
+                                        let key = key.clone();
+                                        nav::leave(move || nav::show_trade(key));
                                     }))
+                                    .child(text(setup).text_xs().number_of_lines(1).text_color(muted))
                                     .into_element(),
-                                text(setup).text_sm().number_of_lines(1).into_element(),
                                 pnl_text(move || r.clone()).into_element(),
                                 pnl_text(move || net.clone()).into_element(),
                             ]
@@ -956,7 +985,7 @@ fn queue_card() -> impl IntoElement {
                         let first = keys.first().cloned();
                         queue_row(queue_title(reason, keys.len()), detail, queue_action(reason), move || {
                             if let Some(key) = first.clone() {
-                                nav::show_trade(key);
+                                nav::leave(move || nav::show_trade(key));
                             }
                         })
                     }))

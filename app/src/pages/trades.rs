@@ -11,7 +11,7 @@ use tradelens_core::{
     time::format_duration,
 };
 
-use super::{account_picker::account_picker, manual_entry, trade_detail};
+use super::{account_picker::account_picker, manual_entry, trade_detail, trade_menu::TradeMenu};
 use crate::i18n::plural;
 use crate::{
     format::{self, Sign},
@@ -176,14 +176,18 @@ fn list() -> impl IntoElement {
         anchor.set(order.get(at).cloned());
     };
     let summary = computed(move || summarise(&store.snapshot(), &picked.get()));
+    let row_at = move |at: usize| {
+        let i = picked.with_untracked(|picked| picked.get(at).copied())?;
+        store.snapshot_now().rows.get(i).cloned()
+    };
     let open = move |at: usize| {
-        let key = picked
-            .with_untracked(|picked| picked.get(at).copied())
-            .and_then(|i| store.snapshot_now().rows.get(i).map(|row| row.key().clone()));
-        if let Some(key) = key {
-            nav::show_trade(key);
+        if let Some(row) = row_at(at) {
+            nav::show_trade(row.key().clone());
         }
     };
+    let failure = signal(None::<String>);
+    let menu = TradeMenu::new(failure);
+    let menu_of = move |at: usize| row_at(at).map_or_default(|row| menu.actions(&row));
     let empty = move || match store.load_state() {
         Load::Loading => (t!("trades.empty.loading"), String::new()),
         Load::Failed(error) => (error, t!("trades.empty.failed_hint")),
@@ -193,8 +197,6 @@ fn list() -> impl IntoElement {
         Load::Ready => (t!("trades.empty.none"), t!("trades.empty.none_hint")),
     };
 
-    // Ctrl+N adds a trade by hand, as the button does.
-    on_key_with("mod+n", KeyOptions { pass_through: true, ..KeyOptions::default() }, |_| nav::open_manual_entry());
     page_fill(
         t!("trades.title"),
         t!("trades.summary"),
@@ -227,9 +229,10 @@ fn list() -> impl IntoElement {
                 ),
                 open,
                 select,
+                menu_of,
                 empty,
             ))
-            .child(footer(picked, chosen, selected)),
+            .child(footer(picked, chosen, selected, failure)),
     )
 }
 
@@ -348,9 +351,9 @@ fn footer(
     picked: Memo<Vec<usize>>,
     chosen: Memo<Vec<(TradeKey, String, Origin)>>,
     selected: Signal<BTreeSet<TradeKey>>,
+    failure: Signal<Option<String>>,
 ) -> impl IntoElement {
     let store = store();
-    let failure = signal(None::<String>);
     view()
         .gap_2()
         .child(

@@ -46,6 +46,10 @@ pub enum Icon {
     Filter,
     ToTop,
     ArrowDown,
+    /// Not in the design's SVG; the button that sends a message.
+    Send,
+    /// Not in the design's SVG; the button that stops an answer.
+    Stop,
     ChevronLeft,
     /// Not in the design's SVG; the mirror of [`Icon::ChevronLeft`], for "next" buttons.
     ChevronRight,
@@ -61,7 +65,7 @@ pub enum Icon {
 
 impl Icon {
     /// Every glyph, in declaration order.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 42] = [
         Self::Dashboard,
         Self::Trades,
         Self::Calendar,
@@ -94,6 +98,8 @@ impl Icon {
         Self::Filter,
         Self::ToTop,
         Self::ArrowDown,
+        Self::Send,
+        Self::Stop,
         Self::ChevronLeft,
         Self::ChevronRight,
         Self::ChevronDown,
@@ -145,6 +151,8 @@ impl Icon {
             Self::Filter => "M4 6h16M7 12h10M10 18h4",
             Self::ToTop => "M12 20V8M7 13l5-5 5 5M4 4h16",
             Self::ArrowDown => "M12 4v12M7 11l5 5 5-5",
+            Self::Send => "M12 20V4M6 10l6-6 6 6",
+            Self::Stop => "M7 7h10v10H7z",
             Self::ChevronLeft => "M15 18l-6-6 6-6",
             Self::ChevronRight => "M9 6l6 6-6 6",
             Self::ChevronDown => "M6 9l6 6 6-6",
