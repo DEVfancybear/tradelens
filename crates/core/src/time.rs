@@ -82,6 +82,20 @@ impl TimeDisplay {
     }
 }
 
+/// "Now" on the scale stored trade times are on.
+///
+/// With a known server offset the stored times are the broker server's wall clock (MT5 reports no
+/// zone), so "now" is moved onto it. Without one, nothing says which zone a stored time is in:
+/// what the trader types in (manual entry) or imports (Notion, spreadsheets) is their own wall
+/// clock, kept as it was written ([`Clock::server_ms`] and [`Clock::local`] leave such times
+/// unshifted). "Now" is then the machine's wall clock too, so a trade entered now falls on today
+/// and the days trades are grouped into agree with the day the trader sees.
+#[must_use]
+pub fn stored_now(server_offset_min: Option<i32>, local_offset_min: i32, now_utc_ms: i64) -> i64 {
+    let ahead_of_utc = server_offset_min.unwrap_or(local_offset_min);
+    now_utc_ms + i64::from(ahead_of_utc) * 60_000
+}
+
 pub fn naive(ms: i64) -> NaiveDateTime {
     DateTime::from_timestamp_millis(ms).map_or_default(|d| d.naive_utc())
 }

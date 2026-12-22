@@ -10,8 +10,8 @@ use std::{
 use rusqlite::{Connection, TransactionBehavior};
 
 use super::{
-    DEAL_COLUMNS, Db, DbError, MANUAL_SOURCE, Result, deal_from_row_at, enum_name, journal_document, journal_on, sync,
-    views, write_deal, write_index,
+    DEAL_COLUMNS, Db, DbError, MANUAL_SOURCE, Result, deal_from_row_at, enum_name, journal_document, journal_on,
+    save_journal_on, sync, views, write_deal, write_index,
 };
 use crate::legacy::ATTACHMENTS_DIR;
 use crate::model::{Deal, DealEntry, DealKind, JOURNAL_TICKET_BASE, JournalEntry, ManualTrade, Origin, Side, TradeKey};
@@ -21,6 +21,15 @@ use crate::sync::entity;
 
 /// The lot a trade that has none is stored with: a placeholder, marked by [`crate::Gaps::VOLUME`].
 const PLACEHOLDER_VOLUME: f64 = 1.0;
+
+/// When the tickets of hand-entered trades start to count: 2025-01-01, in Unix seconds.
+const TICKETS_FROM_SECS: i64 = 1_735_689_600;
+/// How many trades one second has tickets for: what tells apart two devices that add a trade in the same
+/// second.
+const TRADES_PER_SECOND: i64 = 512;
+/// The last second with tickets of its own (2042), half of the range up to [`JOURNAL_TICKET_BASE`]: with a
+/// clock past it, trades are numbered on from the last one.
+const LAST_TICKET_SECOND: i64 = JOURNAL_TICKET_BASE / (4 * TRADES_PER_SECOND);
 
 /// What deleting trades removed.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -32,34 +41,55 @@ pub struct Deleted {
     pub unused_images: Vec<String>,
 }
 
-/// The two deals of a trade that has exactly one entry and one exit, as stored.
+/// The deals of a trade that has exactly one entry and at most one exit, as stored.
 struct Parts {
     entry: Deal,
-    exit: Deal,
+    /// The exit and what wrote it; `None` while the trade is still open.
+    exit: Option<(Deal, String)>,
     origin: Origin,
     entry_source: String,
-    exit_source: String,
 }
 
 impl Parts {
     /// The trade as the form for it shows it.
     fn to_manual(&self) -> ManualTrade {
-        let (entry, exit) = (&self.entry, &self.exit);
-        let gaps = entry.gaps.with(exit.gaps);
+        let entry = &self.entry;
+        // A price that was not given is stored as 0, each at its own end: a trade closed without its exit
+        // price keeps the price it was entered at.
+        let price = |value: f64| (value > 0.0).then_some(value);
+        let volume = (!entry.gaps.has(crate::Gaps::VOLUME) && entry.volume > 0.0).then_some(entry.volume);
+        let side = if entry.kind == DealKind::Buy { Side::Long } else { Side::Short };
+        let Some((exit, _)) = &self.exit else {
+            return ManualTrade {
+                symbol: entry.symbol.clone(),
+                side,
+                volume,
+                open_time: entry.time_msc,
+                open_price: price(entry.price),
+                close_time: None,
+                close_price: None,
+                date_only: entry.gaps.has(crate::Gaps::TIME),
+                sl: entry.sl,
+                tp: entry.tp,
+                profit: None,
+                commission: 0.0,
+                swap: 0.0,
+                result_r: None,
+            };
+        };
         let money = exit.result_r.is_none() || exit.profit + entry.profit != 0.0;
-        let given = |value: f64, missing: bool| (!missing && value > 0.0).then_some(value);
-        let prices_missing = gaps.has(crate::Gaps::PRICE);
         ManualTrade {
             symbol: entry.symbol.clone(),
-            side: if entry.kind == DealKind::Buy { Side::Long } else { Side::Short },
-            volume: given(entry.volume, gaps.has(crate::Gaps::VOLUME)),
+            side,
+            volume,
             open_time: entry.time_msc,
-            open_price: given(entry.price, prices_missing),
-            close_time: exit.time_msc,
-            close_price: given(exit.price, prices_missing),
-            date_only: gaps.has(crate::Gaps::TIME),
-            sl: entry.sl.max(exit.sl),
-            tp: entry.tp.max(exit.tp),
+            open_price: price(entry.price),
+            close_time: Some(exit.time_msc),
+            close_price: price(exit.price),
+            date_only: entry.gaps.closed_by(entry.price, exit).has(crate::Gaps::TIME),
+            // The entry's, as the trade shows them (`trades::build_trades`).
+            sl: entry.sl,
+            tp: entry.tp,
             profit: money.then_some(exit.profit + entry.profit),
             commission: if money { entry.commission + exit.commission + entry.fee + exit.fee } else { 0.0 },
             swap: if money { entry.swap + exit.swap } else { 0.0 },
@@ -81,8 +111,8 @@ fn position_deals(conn: &Connection, key: &TradeKey) -> Result<Vec<(Deal, String
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The two deals of the trade, `Ok(None)` when it has no deals, and an error in Vietnamese when it
-/// is not made of one entry and one exit.
+/// The deals of the trade, `Ok(None)` when it has none, and an error in the trader's language when it
+/// is not made of one entry and at most one exit.
 fn load_parts(conn: &Connection, key: &TradeKey) -> Result<Option<Parts>> {
     let deals: Vec<(Deal, String)> =
         position_deals(conn, key)?.into_iter().filter(|(deal, _)| deal.kind.is_trade()).collect();
@@ -90,25 +120,22 @@ fn load_parts(conn: &Connection, key: &TradeKey) -> Result<Option<Parts>> {
         return Ok(None);
     }
     let many = || DbError::Invalid(crate::tr!("core.manual.many_deals"));
-    let [first, second] = deals.as_slice() else { return Err(many()) };
-    let (entry, exit) = match (first.0.entry, second.0.entry) {
-        (DealEntry::In | DealEntry::None, DealEntry::Out | DealEntry::OutBy) => (first, second),
-        (DealEntry::Out | DealEntry::OutBy, DealEntry::In | DealEntry::None) => (second, first),
+    let enters = |deal: &Deal| matches!(deal.entry, DealEntry::In | DealEntry::None);
+    let exits = |deal: &Deal| matches!(deal.entry, DealEntry::Out | DealEntry::OutBy);
+    let (entry, exit) = match deals.as_slice() {
+        [only] if enters(&only.0) => (only, None),
+        [first, second] if enters(&first.0) && exits(&second.0) => (first, Some(second)),
+        [first, second] if exits(&first.0) && enters(&second.0) => (second, Some(first)),
         _ => return Err(many()),
     };
     // One source decides: a trade is never half the trader's and half the terminal's.
-    let origin = if Origin::of_source(&entry.1).is_editable() && Origin::of_source(&exit.1).is_editable() {
+    let owned = |source: &str| Origin::of_source(source).is_editable();
+    let origin = if owned(&entry.1) && exit.is_none_or(|exit| owned(&exit.1)) {
         Origin::of_source(&entry.1)
     } else {
         Origin::Mt5
     };
-    Ok(Some(Parts {
-        entry: entry.0.clone(),
-        exit: exit.0.clone(),
-        origin,
-        entry_source: entry.1.clone(),
-        exit_source: exit.1.clone(),
-    }))
+    Ok(Some(Parts { entry: entry.0.clone(), exit: exit.cloned(), origin, entry_source: entry.1.clone() }))
 }
 
 /// `trade` as it will be stored, or what is wrong with it.
@@ -136,7 +163,11 @@ fn checked(trade: &ManualTrade) -> Result<ManualTrade> {
     if [trade.profit, Some(trade.commission), Some(trade.swap)].iter().flatten().any(|v| !v.is_finite()) {
         return Err(DbError::Invalid(crate::tr!("core.manual.money_must_be_numbers")));
     }
-    if trade.close_time < trade.open_time {
+    let result_given = trade.close_price.is_some() || trade.profit.is_some() || trade.result_r.is_some();
+    if trade.close_time.is_none() && result_given {
+        return Err(DbError::Invalid(crate::tr!("core.manual.open_has_no_result")));
+    }
+    if trade.close_time.is_some_and(|closed| closed < trade.open_time) {
         return Err(DbError::Invalid(crate::tr!("core.manual.close_before_open")));
     }
     // A result in R next to a profit of exactly 0 is a trade kept in R: it has no money to count.
@@ -146,7 +177,8 @@ fn checked(trade: &ManualTrade) -> Result<ManualTrade> {
 }
 
 /// The entry and exit deals of `trade`, with the given tickets; the entry's ticket is the position.
-fn deals_of(trade: &ManualTrade, entry_ticket: i64, exit_ticket: i64) -> (Deal, Deal) {
+/// A trade still open has no exit.
+fn deals_of(trade: &ManualTrade, entry_ticket: i64, exit_ticket: i64) -> (Deal, Option<Deal>) {
     let (entry_kind, exit_kind) = match trade.side {
         Side::Long => (DealKind::Buy, DealKind::Sell),
         Side::Short => (DealKind::Sell, DealKind::Buy),
@@ -176,14 +208,44 @@ fn deals_of(trade: &ManualTrade, entry_ticket: i64, exit_ticket: i64) -> (Deal, 
         reason: None,
     };
     let entry = deal(entry_ticket, entry_kind, DealEntry::In, trade.open_time, trade.open_price);
-    let exit = Deal {
+    let exit = trade.close_time.map(|closed| Deal {
         commission: trade.commission,
         swap: trade.swap,
         profit: trade.profit.unwrap_or(0.0),
         result_r: trade.result_r,
-        ..deal(exit_ticket, exit_kind, DealEntry::Out, trade.close_time, trade.close_price)
-    };
+        ..deal(exit_ticket, exit_kind, DealEntry::Out, closed, trade.close_price)
+    });
     (entry, exit)
+}
+
+/// The tickets of a new hand-entered trade, its entry's and its exit's: below every hand-entered one of the
+/// account, so that later trades sort later, and never those of a trade that was deleted, whose journal,
+/// cards and texts would be taken for the new one's. They are counted from the clock with a random part,
+/// so that two devices that add a trade while apart do not give it the same ones.
+fn new_tickets(conn: &Connection, account_id: i64) -> Result<(i64, i64)> {
+    let lowest: i64 = conn.query_row(
+        "SELECT COALESCE(MIN(ticket), 0) FROM deals WHERE account_id = ?1 AND ticket <= 0 AND ticket > ?2",
+        rusqlite::params![account_id, -JOURNAL_TICKET_BASE],
+        |r| r.get(0),
+    )?;
+    let part: i64 = conn.query_row("SELECT abs(random() % ?1)", [TRADES_PER_SECOND], |r| r.get(0))?;
+    let second = (super::now_ms() / 1000 - TICKETS_FROM_SECS).clamp(0, LAST_TICKET_SECOND);
+    let mut exit = lowest.min(-2 * (second * TRADES_PER_SECOND + part)) - 1;
+    while sync::was_deleted(conn, entity::DEAL, &views::deal_key(conn, account_id, exit)?)?
+        || sync::was_deleted(conn, entity::DEAL, &views::deal_key(conn, account_id, exit - 1)?)?
+    {
+        exit -= 2;
+    }
+    Ok((exit - 1, exit))
+}
+
+/// Deletes one deal, logged for sync so the other devices delete it too.
+fn remove_deal(conn: &Connection, account_id: i64, ticket: i64) -> Result<()> {
+    let portable = views::deal_key(conn, account_id, ticket)?;
+    sync::logged_delete(conn, entity::DEAL, &portable, || {
+        conn.execute("DELETE FROM deals WHERE account_id = ?1 AND ticket = ?2", rusqlite::params![account_id, ticket])?;
+        Ok(())
+    })
 }
 
 impl Db {
@@ -192,28 +254,26 @@ impl Db {
     ///
     /// The entry deal gets the lower ticket of the two, so that the two sort entry first
     /// even when they share a timestamp. The deals' position id is the entry's ticket;
-    /// commission, swap and profit go on the exit. The symbol is stored normalised
+    /// commission, swap and profit go on the exit. A trade still open is stored as its entry alone;
+    /// the ticket above it stays free for the exit ([`Db::update_manual_trade`]). The symbol is stored normalised
     /// ([`symbol::normalise`]).
     ///
     /// # Errors
     ///
     /// [`DbError::Invalid`] when a lot or a price given is not a positive number, a level, an amount
-    /// or the result in R given is not a number, or the trade closes before it opens. No field is
+    /// or the result in R given is not a number, the trade closes before it opens, or a trade still
+    /// open comes with an exit price or a result. No field is
     /// required: the symbol may be empty, and the money and the R may both be missing;
     /// [`DbError::Sqlite`] when the account does not exist or the write fails.
     pub fn add_manual_trade(&mut self, account_id: i64, trade: &ManualTrade) -> Result<TradeKey> {
         let trade = checked(trade)?;
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let lowest: i64 = tx.query_row(
-            "SELECT COALESCE(MIN(ticket), 0) FROM deals WHERE account_id = ?1 AND ticket <= 0 AND ticket > ?2",
-            rusqlite::params![account_id, -JOURNAL_TICKET_BASE],
-            |r| r.get(0),
-        )?;
-        let exit_ticket = lowest.min(0) - 1;
-        let entry_ticket = exit_ticket - 1;
+        let (entry_ticket, exit_ticket) = new_tickets(&tx, account_id)?;
         let (entry, exit) = deals_of(&trade, entry_ticket, exit_ticket);
         write_deal(&tx, account_id, &entry, MANUAL_SOURCE)?;
-        write_deal(&tx, account_id, &exit, MANUAL_SOURCE)?;
+        if let Some(exit) = &exit {
+            write_deal(&tx, account_id, exit, MANUAL_SOURCE)?;
+        }
         tx.commit()?;
         Ok(TradeKey { account_id, position_id: entry_ticket, segment: 0 })
     }
@@ -234,8 +294,10 @@ impl Db {
     }
 
     /// Rewrites the facts of a trade the trader owns, keeping its two deals' tickets and position,
-    /// so that its journal, images and links stay on it. One transaction; every changed deal is
-    /// logged for sync, and what is now given is no longer a gap (a lot, prices, a time of day).
+    /// so that its journal, images and links stay on it. A trade that was open and now has a closing
+    /// time gets its exit deal; one that is open again loses it, and with it the reason its journal gave for
+    /// the exit. One transaction; every changed deal is logged for sync, and what is now given is no longer a
+    /// gap (a lot, prices, a time of day).
     ///
     /// # Errors
     ///
@@ -249,7 +311,10 @@ impl Db {
         if !parts.origin.is_editable() {
             return Err(DbError::Invalid(crate::tr!("core.manual.from_mt5")));
         }
-        let (entry, exit) = deals_of(&trade, parts.entry.ticket, parts.exit.ticket);
+        // An open trade's exit takes the ticket kept free for it, right above the entry's.
+        let exit_ticket = parts.exit.as_ref().map_or(parts.entry.ticket + 1, |(exit, _)| exit.ticket);
+        let (entry, exit) = deals_of(&trade, parts.entry.ticket, exit_ticket);
+        let reopened = exit.is_none() && parts.exit.is_some();
         // What the trader never typed (the title a journal import gave, the magic number) stays.
         let keep = |new: Deal, old: &Deal| Deal {
             order: old.order,
@@ -260,10 +325,18 @@ impl Db {
             ..new
         };
         write_deal(&tx, key.account_id, &keep(entry, &parts.entry), &parts.entry_source)?;
-        write_deal(&tx, key.account_id, &keep(exit, &parts.exit), &parts.exit_source)?;
+        match (exit, &parts.exit) {
+            (Some(exit), Some((old, source))) => write_deal(&tx, key.account_id, &keep(exit, old), source)?,
+            (Some(exit), None) => write_deal(&tx, key.account_id, &exit, &parts.entry_source)?,
+            (None, Some((old, _))) => remove_deal(&tx, key.account_id, old.ticket)?,
+            (None, None) => {}
+        }
         // The journal's search entry is titled by the symbol, side and day of its trade.
         for (journal_key, entry) in journals_of_position(&tx, key)? {
             write_index(&tx, &journal_document(&tx, &journal_key, &entry)?)?;
+            if reopened && entry.exit_reason.is_some() {
+                save_journal_on(&tx, &journal_key, &JournalEntry { exit_reason: None, ..entry })?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -330,14 +403,7 @@ impl Db {
             let mut found = false;
             for (deal, _) in position_deals(&tx, &key)?.into_iter().filter(|(deal, _)| deal.kind.is_trade()) {
                 found = true;
-                let portable = views::deal_key(&tx, account_id, deal.ticket)?;
-                sync::logged_delete(&tx, entity::DEAL, &portable, || {
-                    tx.execute(
-                        "DELETE FROM deals WHERE account_id = ?1 AND ticket = ?2",
-                        rusqlite::params![account_id, deal.ticket],
-                    )?;
-                    Ok(())
-                })?;
+                remove_deal(&tx, account_id, deal.ticket)?;
             }
             for (journal_key, entry) in journals_of_position(&tx, &key)? {
                 found = true;

@@ -3,7 +3,10 @@
 //! into paths. Storing the files is the caller's job (`tradelens_core::attachments::import`
 //! for pictures, `core::import` for reports).
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nsh_base::{button, theme};
@@ -186,7 +189,11 @@ pub async fn pasted_images() -> Vec<PathBuf> {
         return images;
     }
     let Some(image) = clipboard_image().await else { return Vec::new() };
-    match blocking(move || write_pasted_image(&image.url)).await {
+    let written = blocking(move || {
+        remove_pastes_older_than(PASTED_KEPT, &std::env::temp_dir());
+        write_pasted_image(&image.url)
+    });
+    match written.await {
         Ok(Ok(path)) => vec![path],
         Ok(Err(error)) => {
             log::warn!("pasted image: {error}");
@@ -208,12 +215,35 @@ enum PasteError {
     Io(#[from] std::io::Error),
 }
 
+/// What the name of a pasted image's temporary file starts with.
+const PASTED: &str = "tradelens-paste-";
+/// How long the temporary file of a pasted image is kept: what it was pasted for has long been saved, with a
+/// copy of its own, or given up.
+const PASTED_KEPT: Duration = Duration::from_hours(24);
+
 fn write_pasted_image(uri: &str) -> Result<PathBuf, PasteError> {
     let (extension, bytes) = decode_data_uri(uri).ok_or(PasteError::NotAnImage)?;
     let stamp = chrono::Utc::now().timestamp_millis();
-    let path = std::env::temp_dir().join(format!("tradelens-paste-{stamp}.{extension}"));
+    let path = std::env::temp_dir().join(format!("{PASTED}{stamp}.{extension}"));
     std::fs::write(&path, bytes)?;
     Ok(path)
+}
+
+/// Removes the images pasted at least `age` ago from `folder`, the system's temporary one.
+fn remove_pastes_older_than(age: Duration, folder: &Path) {
+    let Ok(files) = std::fs::read_dir(folder) else { return };
+    for file in files.flatten() {
+        let is_ours = file.file_name().to_string_lossy().starts_with(PASTED);
+        let written = file.metadata().and_then(|about| about.modified()).ok();
+        // A file from the future (a clock set back) is as good as new.
+        let is_old = written.and_then(|at| at.elapsed().ok()).is_some_and(|passed| passed >= age);
+        if is_ours
+            && is_old
+            && let Err(error) = std::fs::remove_file(file.path())
+        {
+            log::warn!("an old pasted image cannot be removed: {error}");
+        }
+    }
 }
 
 /// The extension and bytes of a base64 `data:image/...` URI.
@@ -395,5 +425,20 @@ mod tests {
         assert_eq!(std::fs::read(&path).expect("reads back"), b"hi");
         assert!(matches!(write_pasted_image("nope"), Err(PasteError::NotAnImage)));
         std::fs::remove_file(path).expect("cleans up");
+    }
+
+    #[test]
+    fn only_old_pasted_images_are_removed() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let file = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"hi").expect("written");
+            path
+        };
+        let (pasted, other) = (file("tradelens-paste-1.png"), file("chart.png"));
+        remove_pastes_older_than(PASTED_KEPT, dir.path());
+        assert!(pasted.exists(), "one pasted a moment ago is still in use");
+        remove_pastes_older_than(Duration::ZERO, dir.path());
+        assert!(!pasted.exists() && other.exists(), "someone else's file is left alone");
     }
 }

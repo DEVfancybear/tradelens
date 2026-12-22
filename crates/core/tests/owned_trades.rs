@@ -20,7 +20,7 @@ fn typed() -> ManualTrade {
         volume: Some(0.5),
         open_time: parse_mt5_time("2026.11.19 08:00:00").expect("fixture"),
         open_price: Some(1.0850),
-        close_time: parse_mt5_time("2026.11.19 09:00:00").expect("fixture"),
+        close_time: Some(parse_mt5_time("2026.11.19 09:00:00").expect("fixture")),
         close_price: Some(1.0905),
         date_only: false,
         sl: 1.0830,
@@ -246,6 +246,77 @@ fn a_trade_may_be_stored_with_only_its_times_and_filled_in_later() {
 }
 
 #[test]
+fn a_trade_still_open_keeps_its_entry_and_its_levels_until_it_is_closed() {
+    let mut db = Db::in_memory().expect("opens");
+    let account = db.upsert_account(&info("1", "A")).expect("account");
+    let open = ManualTrade {
+        symbol: "USDJPY".into(),
+        side: Side::Short,
+        volume: None,
+        open_price: Some(151.564),
+        close_time: None,
+        close_price: None,
+        sl: 151.595,
+        tp: 151.469,
+        profit: None,
+        commission: 0.0,
+        ..typed()
+    };
+    let key = db.add_manual_trade(account, &open).expect("stored");
+    let trade = &trades_of(&db)[0];
+    assert!(!trade.is_closed() && trade.prices_known(), "an exit that has not come is no gap");
+    assert_eq!((trade.open_price, trade.sl, trade.tp), (151.564, 151.595, 151.469));
+    assert_eq!(db.manual_trade(&key).expect("reads"), Some(open.clone()));
+
+    // A trade typed meanwhile takes neither the open trade's ticket nor the one kept for its exit.
+    let other = db.add_manual_trade(account, &typed()).expect("stored");
+    let closed = ManualTrade { close_time: Some(open.open_time + 600_000), close_price: Some(151.469), ..open.clone() };
+    db.update_manual_trade(&key, &closed).expect("closed");
+    let trades = trades_of(&db);
+    let trade = trades.iter().find(|t| t.key == key).expect("the same trade");
+    assert_eq!((trades.len(), trade.close_price), (2, Some(151.469)));
+    assert!((trade.r_multiple(None).expect("an R from the stop") - 3.06).abs() < 0.01);
+    assert_eq!(db.manual_trade(&other).expect("reads"), Some(typed()), "the other trade is untouched");
+
+    db.update_manual_trade(&key, &open).expect("open again");
+    let trades = trades_of(&db);
+    assert!(!trades.iter().find(|t| t.key == key).expect("still there").is_closed());
+    assert_eq!(db.delete_trade(&key).expect("deleted").trades, 1);
+}
+
+#[test]
+fn no_r_is_read_from_a_price_that_is_not_known() {
+    let mut db = Db::in_memory().expect("opens");
+    let account = db.upsert_account(&info("1", "A")).expect("account");
+    let result = |db: &mut Db, trade: ManualTrade| {
+        let key = db.add_manual_trade(account, &trade).expect("stored");
+        let trades = trades_of(db);
+        let trade = trades.iter().find(|t| t.key == key).expect("the trade");
+        assert!(trade.sl > 0.0 && !trade.prices_known());
+        (trade.entry_known(), trade.r_multiple(None))
+    };
+    let unmeasured = ManualTrade { profit: None, commission: 0.0, result_r: None, ..typed() };
+    let without_exit = ManualTrade { close_price: None, ..unmeasured.clone() };
+    assert_eq!(result(&mut db, without_exit), (true, None), "an exit at 0 is no loss of hundreds of R");
+    let without_entry = ManualTrade { side: Side::Short, open_price: None, ..unmeasured };
+    assert_eq!(result(&mut db, without_entry), (false, None), "nor is an entry at 0");
+}
+
+#[test]
+fn a_trade_still_open_has_no_result() {
+    let mut db = Db::in_memory().expect("opens");
+    let account = db.upsert_account(&info("1", "A")).expect("account");
+    let open = ManualTrade { close_time: None, close_price: None, profit: None, commission: 0.0, ..typed() };
+    for wrong in [
+        ManualTrade { close_price: Some(1.09), ..open.clone() },
+        ManualTrade { profit: Some(10.0), ..open.clone() },
+        ManualTrade { result_r: Some(1.0), ..open },
+    ] {
+        assert!(db.add_manual_trade(account, &wrong).is_err(), "{wrong:?}");
+    }
+}
+
+#[test]
 fn a_trade_of_the_terminal_keeps_its_facts() {
     let mut db = Db::in_memory().expect("opens");
     let key = mt5_trade(&mut db);
@@ -338,4 +409,36 @@ fn the_image_files_of_a_deleted_journal_go_unless_another_journal_uses_them() {
     db.delete_trade(&gone).expect("deleted");
     assert!(!images.join("only.png").exists(), "nothing else uses it");
     assert!(images.join("shared.png").exists(), "another journal still shows it");
+}
+
+#[test]
+fn a_price_not_given_does_not_take_the_other_one_with_it() {
+    let mut db = Db::in_memory().expect("opens");
+    let account = db.upsert_account(&info("1", "A")).expect("account");
+    for (open_price, close_price) in [(Some(1.0850), None), (None, Some(1.0905)), (None, None)] {
+        let trade = ManualTrade { open_price, close_price, ..typed() };
+        let key = db.add_manual_trade(account, &trade).expect("stored");
+        assert_eq!(db.manual_trade(&key).expect("reads"), Some(trade.clone()));
+        // Saving what the form was filled with changes nothing.
+        db.update_manual_trade(&key, &trade).expect("saved");
+        assert_eq!(db.manual_trade(&key).expect("reads"), Some(trade));
+        let stored = trades_of(&db).into_iter().find(|t| t.key == key).expect("the trade");
+        assert!(!stored.prices_known(), "nothing is measured without both prices");
+    }
+}
+
+#[test]
+fn a_new_trade_never_takes_the_place_of_a_deleted_one() {
+    let mut db = Db::in_memory().expect("opens");
+    let account = db.upsert_account(&info("1", "A")).expect("account");
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        let key = db.add_manual_trade(account, &typed()).expect("stored");
+        assert!(!seen.contains(&key), "{key:?} was a trade that is gone");
+        db.delete_trade(&key).expect("deleted");
+        seen.push(key);
+    }
+    let first = db.add_manual_trade(account, &typed()).expect("stored");
+    let second = db.add_manual_trade(account, &typed()).expect("stored");
+    assert!(second.position_id < first.position_id - 1, "a later trade sorts later and leaves the exit its ticket");
 }

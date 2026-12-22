@@ -220,6 +220,17 @@ impl Gaps {
         Self(self.0 | other.0)
     }
 
+    /// The gaps of a trade the trader keeps once it is closed by `exit`; `self` are its entry's. The two
+    /// ends may come from two devices, so each tells of itself: the lot is the entry's, a price that was
+    /// not given is stored as 0, and the time of day has to be known at both.
+    #[must_use]
+    pub(crate) fn closed_by(self, open_price: f64, exit: &Deal) -> Self {
+        let lacks = |missing: bool, gap: Self| if missing { gap } else { Self::NONE };
+        lacks(self.has(Self::VOLUME), Self::VOLUME)
+            .with(lacks(self.has(Self::TIME) || exit.gaps.has(Self::TIME), Self::TIME))
+            .with(lacks(open_price <= 0.0 || exit.price <= 0.0, Self::PRICE))
+    }
+
     /// Whether every gap of `other` is also one of `self`.
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -502,6 +513,12 @@ impl Trade {
         !self.gaps.has(Gaps::PRICE)
     }
 
+    /// Whether the entry price is known. A trade can close without its exit price: its prices are then not
+    /// known, although this one is.
+    pub fn entry_known(&self) -> bool {
+        self.open_price > 0.0
+    }
+
     /// Whether the time of day of the open and the close is known (the source gave more than a date).
     pub fn time_known(&self) -> bool {
         !self.gaps.has(Gaps::TIME)
@@ -527,7 +544,8 @@ impl Trade {
     }
 
     /// The trade's result in R: money over the money at risk when known, else the
-    /// price move over the stop distance (see [`stop_r`]).
+    /// price move over the stop distance (see [`stop_r`]), when both prices are known: one that is
+    /// not is stored as 0, which is no price to measure a move from.
     pub fn r_multiple(&self, planned_risk: Option<f64>) -> Option<f64> {
         if let Some(r) = self.result_r {
             return Some(r);
@@ -535,6 +553,9 @@ impl Trade {
         let risk = planned_risk.filter(|r| *r > 0.0).or(self.risk.filter(|r| *r > 0.0));
         if let Some(risk) = risk {
             return Some(self.net() / risk);
+        }
+        if !self.prices_known() {
+            return None;
         }
         stop_r(self.side, self.open_price, self.close_price?, self.sl)
     }
@@ -657,7 +678,9 @@ pub struct ManualTrade {
     /// Server time, milliseconds (see [`Deal::time_msc`]).
     pub open_time: i64,
     pub open_price: Option<f64>,
-    pub close_time: i64,
+    /// When it closed, on the same clock; `None` while the trade is still open, which then has no
+    /// exit price and no result.
+    pub close_time: Option<i64>,
     pub close_price: Option<f64>,
     /// The times are days only: the time of day is not known (the times then hold midnight).
     pub date_only: bool,
@@ -690,7 +713,8 @@ impl ManualTrade {
         if self.volume.is_none() {
             gaps = gaps.with(Gaps::VOLUME);
         }
-        if self.open_price.is_none() || self.close_price.is_none() {
+        // A trade still open is not missing its exit price: there is none yet.
+        if self.open_price.is_none() || (self.close_time.is_some() && self.close_price.is_none()) {
             gaps = gaps.with(Gaps::PRICE);
         }
         if self.date_only {

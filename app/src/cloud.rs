@@ -25,6 +25,7 @@ use nsh_core::{
 };
 use tradelens_cloud::{
     CloudError, Provider,
+    ai::chatgpt::Secrets,
     auth::{ClientConfig, Identity, SignInOptions},
     drive::CloudDrive,
     google::GoogleDrive,
@@ -58,6 +59,10 @@ const NOTION_URL_SETTING: &str = "cloud.notion.base_url";
 /// `memory` keeps sessions and secrets in memory instead of the operating system's credential store,
 /// so the screen tests neither see nor change the sign-ins of whoever runs them.
 pub const CREDENTIALS_SETTING: &str = "cloud.credentials";
+
+/// The name the entries in the operating system's credential store are filed under, instead of the
+/// app's own: a build under test, started with it, neither sees nor changes the trader's sign-ins.
+const KEYRING_VARIABLE: &str = "TRADELENS_KEYRING";
 
 /// The demo's drive name when the setting names none.
 const DEFAULT_DEMO_DRIVE: &str = "mặc định"; // i18n: stored data
@@ -171,6 +176,44 @@ fn memory_tokens() -> Arc<MemoryStore> {
     Arc::clone(TOKENS.get_or_init(Arc::default))
 }
 
+/// The operating system's credential store.
+fn keyring() -> KeyringStore {
+    match std::env::var(KEYRING_VARIABLE) {
+        Ok(service) if !service.trim().is_empty() => KeyringStore::with_service(service.trim()),
+        _ => KeyringStore::new(),
+    }
+}
+
+/// The app's secrets by name. Each call blocks: make it off the UI thread.
+impl Secrets for Env {
+    fn load(&self, name: &str) -> Result<Option<String>, CloudError> {
+        match self.secret_key(name) {
+            Some(key) => Ok(demo_secrets().lock().expect("lock poisoned").get(&key).cloned()),
+            None => keyring().load_secret(name),
+        }
+    }
+
+    fn save(&self, name: &str, secret: &str) -> Result<(), CloudError> {
+        match self.secret_key(name) {
+            Some(key) => {
+                demo_secrets().lock().expect("lock poisoned").insert(key, secret.to_owned());
+                Ok(())
+            }
+            None => keyring().save_secret(name, secret),
+        }
+    }
+
+    fn clear(&self, name: &str) -> Result<(), CloudError> {
+        match self.secret_key(name) {
+            Some(key) => {
+                demo_secrets().lock().expect("lock poisoned").remove(&key);
+                Ok(())
+            }
+            None => keyring().clear_secret(name),
+        }
+    }
+}
+
 impl Env {
     /// Whether the credentials stay in memory: in the demo, or when the setting asks for it.
     fn credentials_in_memory(&self) -> bool {
@@ -179,7 +222,7 @@ impl Env {
 
     /// Where the providers' sessions are kept.
     fn token_store(&self) -> Arc<dyn TokenStore> {
-        if self.credentials_in_memory() { memory_tokens() } else { Arc::new(KeyringStore::new()) }
+        if self.credentials_in_memory() { memory_tokens() } else { Arc::new(keyring()) }
     }
 
     /// The key of a secret kept in memory, `None` when it goes to the operating system's store.
@@ -196,10 +239,7 @@ impl Env {
     ///
     /// The credential store's failure, in the words of the language chosen when it happened.
     pub(crate) fn load_secret(&self, name: &str) -> Result<Option<String>, String> {
-        match self.secret_key(name) {
-            Some(key) => Ok(demo_secrets().lock().expect("lock poisoned").get(&key).cloned()),
-            None => KeyringStore::new().load_secret(name).map_err(|e| e.to_string()),
-        }
+        self.load(name).map_err(|e| e.to_string())
     }
 
     /// Keeps the secret `name` where the operating system keeps credentials. Blocks.
@@ -208,13 +248,7 @@ impl Env {
     ///
     /// The credential store's failure, in the words of the language chosen when it happened.
     pub(crate) fn save_secret(&self, name: &str, secret: &str) -> Result<(), String> {
-        match self.secret_key(name) {
-            Some(key) => {
-                demo_secrets().lock().expect("lock poisoned").insert(key, secret.to_owned());
-                Ok(())
-            }
-            None => KeyringStore::new().save_secret(name, secret).map_err(|e| e.to_string()),
-        }
+        self.save(name, secret).map_err(|e| e.to_string())
     }
 
     /// Forgets the secret `name`. Blocks.
@@ -223,13 +257,7 @@ impl Env {
     ///
     /// The credential store's failure, in the words of the language chosen when it happened.
     pub(crate) fn clear_secret(&self, name: &str) -> Result<(), String> {
-        match self.secret_key(name) {
-            Some(key) => {
-                demo_secrets().lock().expect("lock poisoned").remove(&key);
-                Ok(())
-            }
-            None => KeyringStore::new().clear_secret(name).map_err(|e| e.to_string()),
-        }
+        self.clear(name).map_err(|e| e.to_string())
     }
 
     /// A client of the Notion API for `token`, on the address a setting or `TRADELENS_NOTION_URL` gives
@@ -415,7 +443,7 @@ fn identities(env: &Env) -> Vec<Identity> {
 
 /// Opens `url` in the system's browser. The sign-in asks for it from a blocking thread, where the
 /// UI's own `open_url` cannot be used.
-fn open_in_browser(url: &str) {
+pub(crate) fn open_in_browser(url: &str) {
     #[cfg(target_os = "windows")]
     let started = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
     #[cfg(target_os = "macos")]

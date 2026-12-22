@@ -319,6 +319,8 @@ fn sign_in_form(mt5: Mt5, form: Form) -> impl IntoElement {
                 ))
                 .child(
                     text(move || blocked.get().map_or_else(|| t!("mt5_connect.first_time"), Blocked::text))
+                        .flex_1()
+                        .min_w(px(0.0))
                         .text_xs()
                         .text_color(move || theme().muted_foreground),
                 ),

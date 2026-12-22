@@ -200,3 +200,15 @@ trade_detail.expected:
 trade_detail.journal:
   vi: "Nhật ký lệnh"
   en: "Trade journal"
+trade_detail.ai.title:
+  vi: "Nhận xét của AI"
+  en: "AI comment"
+trade_detail.ai.about:
+  vi: "AI xem kế hoạch, kết quả và ảnh chart của lệnh này rồi chỉ ra điều đáng xem lại."
+  en: "The AI looks at this trade's plan, result and chart images, then points out what is worth another look."
+trade_detail.ai.create:
+  vi: "Nhận xét lệnh này"
+  en: "Comment on this trade"
+trade_detail.ai.insert:
+  vi: "Chèn vào ghi chú"
+  en: "Insert into the notes"

@@ -1,5 +1,6 @@
 //! TradeLens core: everything that knows nothing of the UI.
 //!
+//! - [`assistant`] what the AI assistant can read and change, as tools a language model calls
 //! - [`attachments`] chart images, many per entry
 //! - [`catalog`] the trader's own option lists and fields
 //! - [`missed`]  setups seen and not taken, and what they would have made
@@ -33,6 +34,7 @@ macro_rules! tr {
     };
 }
 
+pub mod assistant;
 pub mod attachments;
 pub mod catalog;
 pub mod db;

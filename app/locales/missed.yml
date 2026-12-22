@@ -76,8 +76,8 @@ missed.empty:
   vi: "Chưa có lệnh bỏ lỡ nào"
   en: "No missed trades yet"
 missed.empty_hint:
-  vi: "Ghi lại setup đúng mà bạn không vào ở form bên cạnh."
-  en: "Use the form alongside to record a setup that was right but you did not enter."
+  vi: "Ghi lại setup đúng mà bạn không vào bằng form “Ghi lệnh bỏ lỡ”."
+  en: "Use the form “Record a missed trade” to record a setup that was right but you did not enter."
 missed.column.time:
   vi: "Thời điểm"
   en: "Time"

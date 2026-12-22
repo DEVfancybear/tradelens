@@ -1,31 +1,106 @@
-//! The window: the sidebar of routes, and the current route's page beside it.
+//! The window: the sidebar of routes, and the current route's page beside it, with the shortcuts that
+//! work on every page.
+
+use std::rc::Rc;
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use tradelens_cloud::Provider;
+use tradelens_core::TradeKey;
 
 use crate::i18n::plural;
 use crate::{
-    cloud::{self, Phase, State},
-    nav::{self, Route, SECTIONS},
+    cloud::{self, Phase, State, Why},
+    nav::{self, Route, SECTIONS, TRADING},
     pages::{self, search},
+    store::{Store, store},
     ui::{
-        controls::sidebar_row,
+        controls::{sidebar_row, sidebar_selection},
         icons::{Icon, icon},
-        modal,
+        menu, modal,
         palette::search_trigger,
+        parts::MORE_BEYOND,
         viewer,
     },
 };
 
 const SIDEBAR_WIDTH: f32 = 236.0;
 
-pub(crate) fn shell() -> impl IntoElement {
+/// The keys of the number row that open a page.
+const NUMBER_KEYS: usize = 9;
+
+/// The shortcut of the route at `at` in the trading group, as the sidebar and Settings write it.
+fn number_shortcut(at: usize) -> Option<String> {
+    (at < NUMBER_KEYS).then(|| format!("Ctrl+{}", at + 1))
+}
+
+/// Whether something is open over the page (a dialog, a picture, the search, a menu): the page's own
+/// shortcuts and going back wait until it is closed.
+pub(crate) fn page_is_covered() -> bool {
+    modal::is_open() || viewer::is_open() || search::is_open() || menu::is_open()
+}
+
+/// Runs `then` unless something is open over the page.
+fn on_page(then: impl FnOnce()) {
+    if !page_is_covered() {
+        then();
+    }
+}
+
+/// The shortcuts that work on every page, as Settings lists them.
+fn shortcuts(store: Store) {
     // Ctrl+K (Cmd+K on a Mac) opens the search from any page, and closes it again.
     on_key("mod+k", |_| search::toggle());
+    on_key_with("mod+n", KeyOptions { pass_through: true, ..KeyOptions::default() }, |_| {
+        on_page(|| {
+            if !nav::manual_entry_open() {
+                nav::leave(nav::open_manual_entry);
+            }
+        });
+    });
+    for (at, &route) in TRADING.iter().enumerate().take(NUMBER_KEYS) {
+        on_key(&format!("mod+{}", at + 1), move |_| on_page(|| nav::open(route)));
+    }
+    on_key("mod+shift+s", |_| on_page(sync_now));
+    on_key("alt+left", move |_| go_back(store));
+    on_key("alt+right", move |_| go_forward(store));
+}
+
+/// Syncs now; with nobody signed in there is nothing to sync, so the page where that is done opens.
+fn sync_now() {
+    let cloud = cloud::cloud();
+    if cloud.state.with_untracked(|state| state.active().is_some()) {
+        cloud.sync(Why::Pressed);
+    } else {
+        nav::open(Route::Cloud);
+    }
+}
+
+/// Whether a trade is still in the journal: going back passes over the page of one that is not.
+fn still_there(store: Store) -> impl Fn(&TradeKey) -> bool + 'static {
+    move |key| store.snapshot_now().row(key).is_some()
+}
+
+fn go_back(store: Store) {
+    on_page(|| nav::back(still_there(store)));
+}
+
+fn go_forward(store: Store) {
+    on_page(|| nav::forward(still_there(store)));
+}
+
+pub(crate) fn shell() -> impl IntoElement {
+    let store = store();
+    shortcuts(store);
     view()
         .flex_1()
         .flex_row()
+        // The side buttons of a mouse go back and forward, as in a browser.
+        .on_aux_click(move |event: &AuxClickEvent| match event.button {
+            AuxClickButton::Back => go_back(store),
+            AuxClickButton::Forward => go_forward(store),
+            _ => {}
+        })
         .child(sidebar())
         .child(view().flex_1().min_w(px(0.0)).child(dynamic(move || {
             let route = nav::current();
@@ -51,33 +126,46 @@ pub(crate) fn shell() -> impl IntoElement {
         // The full-size picture viewer opened from a gallery; the search stays above it.
         .child(viewer::overlay())
         .child(search::overlay())
+        // What a right click opened, at the pointer.
+        .child(menu::host())
 }
 
+/// The routes scroll in a short window; the brand, the search and the status stay in sight. At the
+/// default size of the window every route shows.
 fn sidebar() -> impl IntoElement {
+    let places: Rc<[(Route, ElementRef)]> =
+        SECTIONS.iter().flat_map(|section| section.routes).map(|&route| (route, element_ref())).collect();
+    let rows = Rc::clone(&places);
+    let shown = move || places.iter().find(|(route, _)| *route == nav::current()).map(|(_, place)| *place);
+    let row_of = move |route: Route| {
+        let place = rows.iter().find(|(of, _)| *of == route).map_or_else(element_ref, |(_, place)| *place);
+        route_row(route, place)
+    };
     view()
         .w(px(SIDEBAR_WIDTH))
         .px_3()
         .py_4()
-        .gap_5()
+        .gap_4()
         .bg(move || theme().sidebar)
         .border_r_1()
         .border_color(move || theme().sidebar_border)
         .child(brand())
         .child(search_trigger(search::open))
-        .children(SECTIONS.iter().map(|section| {
-            view()
-                .gap_1()
-                .child(
-                    text(t!(section.title))
-                        .px_3()
-                        .pb_1()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || theme().muted_foreground),
-                )
-                .children(section.routes.iter().map(|&route| route_row(route)))
-        }))
-        .child(view().flex_1())
+        .child(scroll().flex_1().min_h(px(0.0)).fading_edge_length(|| MORE_BEYOND).child(
+            view().gap_4().child(sidebar_selection(shown)).children(SECTIONS.iter().map(|section| {
+                view()
+                    .gap_0p5()
+                    .child(
+                        text(t!(section.title))
+                            .px_3()
+                            .pb_1()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || theme().muted_foreground),
+                    )
+                    .children(section.routes.iter().map(|&route| row_of(route)))
+            })),
+        ))
         .child(status())
 }
 
@@ -99,8 +187,10 @@ fn brand() -> impl IntoElement {
         .child(text("TradeLens").text_base().font_weight(FontWeight::SEMIBOLD))
 }
 
-fn route_row(route: Route) -> impl IntoElement {
-    sidebar_row(route.icon(), route.label(), move || nav::current() == route, move || nav::go(route))
+fn route_row(route: Route, place: ElementRef) -> impl IntoElement {
+    let shortcut = TRADING.iter().position(|of| *of == route).and_then(number_shortcut);
+    let selected = move || nav::current() == route;
+    sidebar_row(route.icon(), route.label(), shortcut, place, selected, move || nav::open(route))
 }
 
 /// The MT5 connection's and the sync's state, at the sidebar's foot.

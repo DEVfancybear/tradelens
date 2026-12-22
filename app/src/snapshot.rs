@@ -336,7 +336,7 @@ const MAX_DIGITS: usize = 5;
 /// `MIN_DIGITS` and `MAX_DIGITS`, so that EURUSD reads 1.08500 and 1.08505 and XAUUSD 2648.20.
 fn price_digits<'a>(trades: impl Iterator<Item = &'a Trade>) -> HashMap<String, usize> {
     let mut digits: HashMap<String, usize> = HashMap::new();
-    for trade in trades.filter(|t| t.prices_known()) {
+    for trade in trades.filter(|t| t.entry_known()) {
         let prices = [Some(trade.open_price), trade.close_price, Some(trade.sl), Some(trade.tp)];
         let seen = prices.into_iter().flatten().filter(|p| *p > 0.0).map(crate::format::decimals).max();
         let slot = digits.entry(trade.symbol.clone()).or_insert(MIN_DIGITS);
@@ -538,7 +538,7 @@ mod tests {
             volume: Some(0.1),
             open_time: at("2026.11.12 09:00:00"),
             open_price: Some(open),
-            close_time: at("2026.11.12 10:00:00"),
+            close_time: Some(at("2026.11.12 10:00:00")),
             close_price: Some(close),
             date_only: false,
             sl: 0.0,
@@ -550,10 +550,13 @@ mod tests {
         };
         db.add_manual_trade(account, &typed("EURUSD", 1.0850, 1.08505)).expect("typed");
         db.add_manual_trade(account, &typed("XAUUSD", 2648.2, 2650.0)).expect("typed");
+        let without_exit = tradelens_core::ManualTrade { close_price: None, ..typed("GBPUSD", 1.26515, 0.0) };
+        db.add_manual_trade(account, &without_exit).expect("typed");
         let snapshot = load(&db, &query(Range::All)).expect("loads");
         let digits = |symbol: &str| snapshot.rows.iter().find(|r| r.trade.symbol == symbol).map(|r| r.digits);
         assert_eq!(digits("EURUSD"), Some(5), "1.08505 has five, so 1.0850 reads 1.08500");
         assert_eq!(digits("XAUUSD"), Some(2), "at least two");
+        assert_eq!(digits("GBPUSD"), Some(5), "the entry says it when the exit is not known");
         let eur =
             snapshot.rows.iter().find(|r| r.trade.symbol == "EURUSD" && r.origin == Origin::Manual).expect("the trade");
         assert_eq!(crate::format::price_to(eur.trade.open_price, eur.digits), "1.08500");
@@ -573,7 +576,7 @@ mod tests {
                     volume: Some(0.1),
                     open_time: at("2026.11.12 09:00:00"),
                     open_price: Some(1.1),
-                    close_time: at("2026.11.12 10:00:00"),
+                    close_time: Some(at("2026.11.12 10:00:00")),
                     close_price: Some(1.2),
                     date_only: false,
                     sl: 0.0,

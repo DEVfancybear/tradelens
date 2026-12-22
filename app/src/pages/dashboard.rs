@@ -12,7 +12,7 @@ use tradelens_core::{
     metrics::{RuleKind, RuleUsage, Unit},
 };
 
-use super::account_picker::account_picker;
+use super::{account_picker::account_picker, trade_menu::TradeMenu};
 use crate::{
     format::{self, Sign},
     insight::{self, Analysis},
@@ -29,7 +29,7 @@ use crate::{
         icons::Icon,
         layout::{columns, titled_card},
         month_grid::mini_month,
-        parts::{empty_state, page_with, stat_tile_button, warning_banner},
+        parts::{empty_state, error_line, page_with, stat_tile_button, warning_banner},
         r_chart::r_curve_chart,
         table::recent_trades,
     },
@@ -71,8 +71,7 @@ pub(crate) fn dashboard() -> impl IntoElement {
     let range = store.range;
     let today = computed(move || insight::today_now(&store.snapshot()));
     let analysis = computed(move || Arc::new(insight::analyse(&store.snapshot(), range.get(), today.get())));
-    // Ctrl+N adds a trade by hand, as the button does (and as it does on the trades page).
-    on_key_with("mod+n", KeyOptions { pass_through: true, ..KeyOptions::default() }, |_| nav::open_manual_entry());
+
     page_with(
         t!("nav.dashboard"),
         move || {
@@ -436,11 +435,17 @@ fn recent_card() -> impl IntoElement {
             nav::show_trade(row.key().clone());
         }
     };
+    let failure = signal(None::<String>);
+    let menu = TradeMenu::new(failure);
+    let menu_of = move |at: usize| store.snapshot_now().rows_in_range().nth(at).map_or_default(|row| menu.actions(row));
     let empty = || (t!("dashboard.recent.empty"), t!("dashboard.recent.empty_hint"));
     titled_card(
         t!("dashboard.recent.title"),
         link(t!("dashboard.recent.all"), || nav::go(Route::Trades)),
-        view().h(px(RECENT_HEIGHT)).child(recent_trades(rows, open, empty)),
+        view()
+            .gap_2()
+            .child(view().h(px(RECENT_HEIGHT)).child(recent_trades(rows, open, menu_of, empty)))
+            .child(dynamic(move || failure.get().map(error_line))),
     )
 }
 

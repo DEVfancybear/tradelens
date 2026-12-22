@@ -258,12 +258,13 @@ fn the_review_exports_the_month_as_pdf_at_the_chosen_level() {
 }
 
 #[test]
-fn the_ai_summary_is_a_disabled_placeholder_that_says_it_is_not_built() {
+fn the_ai_summary_says_the_assistant_is_off_and_where_to_turn_it_on() {
     let fixture = Fixture::new();
     let mut app = fixture.start();
     app.press("role:button[Tổng kết & xem lại]").expect("the review row is a button");
     app.wait_for("Tóm tắt kỳ bằng AI").expect("the AI card shows");
-    app.wait_for("Chưa làm").expect("it says it is not built yet");
-    assert!(!app.screen().shows("Sẽ có ở v0.3"), "the old promise is gone");
-    assert_eq!(app.screen().enabled("role:button[Tạo tóm tắt]"), Ok(false), "the button is off until it is built");
+    app.wait_for_within("Trợ lý AI đang tắt", WAIT).expect("it is off until the trader turns it on");
+    assert!(!app.screen().shows("Tạo tóm tắt"), "nothing can be sent while it is off");
+    app.press("role:button[Mở Cài đặt]").expect("the way to turn it on");
+    app.wait_for_within("label:Bật trợ lý AI", WAIT).expect("the switch is there");
 }

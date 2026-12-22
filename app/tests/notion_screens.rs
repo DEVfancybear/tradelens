@@ -240,6 +240,6 @@ fn a_token_notion_refuses_is_reported_in_vietnamese_and_nothing_crashes() {
     app.type_text("label:Token tích hợp Notion", "sai_token").expect("a wrong token is pasted");
     app.press("role:button[Lưu token & tải danh sách]").expect("tries it");
     shows_containing(&mut app, "the refusal", "401");
-    assert!(!app.screen().shows("label:Database Notion"), "no database is offered");
+    assert!(!app.screen().matches("label:Database Notion").expect("a selector"), "no database is offered");
     wait_until("the server having been asked", || !server.paths().is_empty());
 }

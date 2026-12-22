@@ -2,6 +2,8 @@
 //! as a [`Response`] (never as an error), with retries on 429 and 5xx that honour `Retry-After`.
 
 use std::borrow::Cow;
+use std::io::{BufRead, BufReader};
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -66,7 +68,7 @@ impl RetryPolicy {
     /// No second chance: for tests that look at the first answer.
     pub const NONE: Self = Self { max_attempts: 1, base_delay: Duration::ZERO, max_delay: Duration::ZERO };
 
-    fn delay(&self, attempt: u32, retry_after: Option<Duration>) -> Duration {
+    pub(crate) fn delay(&self, attempt: u32, retry_after: Option<Duration>) -> Duration {
         let backoff = self.base_delay.saturating_mul(1_u32 << attempt.saturating_sub(1).min(16));
         retry_after.unwrap_or(backoff).min(self.max_delay)
     }
@@ -239,6 +241,16 @@ impl Default for Http {
 
 impl Http {
     pub(crate) fn new(retry: RetryPolicy) -> Self {
+        Self::reading_within(READ_TIMEOUT, retry)
+    }
+
+    /// For a service that thinks before it answers: each read may take `read_timeout`. What fails is
+    /// not sent again: the caller decides, since each try is paid for.
+    pub(crate) fn patient(read_timeout: Duration) -> Self {
+        Self::reading_within(read_timeout, RetryPolicy::NONE)
+    }
+
+    fn reading_within(read_timeout: Duration, retry: RetryPolicy) -> Self {
         let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             // 3xx answers are data here: Drive's resumable upload says 308 for "send more".
@@ -246,7 +258,7 @@ impl Http {
             .max_redirects_will_error(false)
             .user_agent("TradeLens")
             .timeout_connect(Some(CONNECT_TIMEOUT))
-            .timeout_per_read(Some(READ_TIMEOUT))
+            .timeout_per_read(Some(read_timeout))
             .build();
         Self { agent: config.into(), retry }
     }
@@ -275,27 +287,77 @@ impl Http {
         }
     }
 
+    /// Sends `request` once and passes on each event of the stream it answers with (server-sent events
+    /// whose data is JSON) until `on_event` breaks or the stream ends. An answer that is not a success
+    /// comes back with its body and no event.
+    ///
+    /// # Errors
+    ///
+    /// [`CloudError::Network`] when no answer came, or the stream broke off.
+    pub(crate) fn events(
+        &self,
+        request: &Request<'_>,
+        on_event: &mut dyn FnMut(&serde_json::Value) -> ControlFlow<()>,
+    ) -> crate::Result<Response> {
+        let mut response = self.open(request)?;
+        let (status, headers) = head_of(&response);
+        if !(200..300).contains(&status) {
+            return Ok(Response { status, headers, body: whole_body(&mut response)? });
+        }
+        let mut data = String::new();
+        for line in BufReader::new(response.body_mut().as_reader()).lines() {
+            let line = line.map_err(|e| CloudError::Network(e.to_string()))?;
+            if let Some(more) = line.strip_prefix("data:") {
+                // One event may spread its data over several lines.
+                data.push_str(more.strip_prefix(' ').unwrap_or(more));
+                data.push('\n');
+            } else if line.is_empty() && !data.is_empty() {
+                // What is not JSON is no event of the answer (a closing `[DONE]`).
+                let event = serde_json::from_str(&data);
+                data.clear();
+                if event.is_ok_and(|event| on_event(&event).is_break()) {
+                    break;
+                }
+            }
+        }
+        Ok(Response { status, headers, body: Vec::new() })
+    }
+
     fn once(&self, request: &Request<'_>) -> crate::Result<Response> {
+        let mut response = self.open(request)?;
+        let (status, headers) = head_of(&response);
+        let body = whole_body(&mut response)?;
+        Ok(Response { status, headers, body })
+    }
+
+    /// Sends `request` and gives its answer with the body still to be read.
+    fn open(&self, request: &Request<'_>) -> crate::Result<http::Response<ureq::Body>> {
         let mut builder = http::Request::builder().method(request.method.as_http()).uri(&request.url);
         for (name, value) in &request.headers {
             builder = builder.header(name, value);
         }
         let network = |e: &dyn std::fmt::Display| CloudError::Network(e.to_string());
-        let mut response = if request.body.is_empty() && matches!(request.method, Method::Get | Method::Delete) {
+        if request.body.is_empty() && matches!(request.method, Method::Get | Method::Delete) {
             self.agent.run(builder.body(()).map_err(|e| network(&e))?)
         } else {
             self.agent.run(builder.body(request.body.as_ref()).map_err(|e| network(&e))?)
         }
-        .map_err(|e| network(&e))?;
-        let status = response.status().as_u16();
-        let headers = response
-            .headers()
-            .iter()
-            .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
-            .collect();
-        let body = response.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(|e| network(&e))?;
-        Ok(Response { status, headers, body })
+        .map_err(|e| network(&e))
     }
+}
+
+/// The status and the headers of an answer.
+fn head_of(response: &http::Response<ureq::Body>) -> (u16, Vec<(String, String)>) {
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+        .collect();
+    (response.status().as_u16(), headers)
+}
+
+fn whole_body(response: &mut http::Response<ureq::Body>) -> crate::Result<Vec<u8>> {
+    response.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(|e| CloudError::Network(e.to_string()))
 }
 
 fn retriable(status: u16) -> bool {

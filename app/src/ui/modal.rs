@@ -28,6 +28,7 @@ use nsh_core::{keymap::When, prelude::*};
 use super::{
     controls::{Variant, icon_action},
     icons::Icon,
+    motion, parts,
 };
 
 /// How opaque the scrim is.
@@ -115,6 +116,11 @@ pub(crate) fn close(id: &str) {
     global::<Queue>().update(|queue| queue.0.retain(|waiting| waiting.id != id));
 }
 
+/// Whether a modal is on screen now (not tracked).
+pub(crate) fn is_open() -> bool {
+    global::<Queue>().with_untracked(|queue| !queue.0.is_empty())
+}
+
 /// The layer, mounted once as a child of the window's root, after the screens and before the
 /// search palette.
 pub(crate) fn host() -> impl IntoElement {
@@ -168,7 +174,7 @@ fn layer(modal: &Modal) -> impl IntoElement + use<> {
                 .absolute()
                 .inset_0()
                 .bg(move || theme().background)
-                .opacity(SCRIM_OPACITY),
+                .bind_motion(&motion::scrim(SCRIM_OPACITY)),
         )
         .child(sentinel().on_focus({
             let wrapping = Rc::clone(&wrapping);
@@ -200,6 +206,7 @@ fn panel(modal: &Modal, dismiss: &Rc<dyn Fn()>, panel_ref: ElementRef) -> impl I
         .border_color(move || theme().border)
         .bg(move || theme().popover)
         .shadow_lg()
+        .bind_motion(&motion::panel())
         .child(
             view()
                 .flex_row()
@@ -217,7 +224,12 @@ fn panel(modal: &Modal, dismiss: &Rc<dyn Fn()>, panel_ref: ElementRef) -> impl I
                 )
                 .child(icon_action(Icon::Close, t!("common.close"), Variant::Ghost, move || close())),
         )
-        .child(scroll().min_h(px(0.0)).child(view().px_5().pb_5().child((modal.body)())))
+        .child(
+            scroll()
+                .min_h(px(0.0))
+                .fading_edge_length(|| parts::MORE_BEYOND)
+                .child(view().px_5().pb_5().child((modal.body)())),
+        )
 }
 
 #[cfg(test)]

@@ -2,13 +2,18 @@
 //! states and placeholders.
 
 use nsh_base::theme;
-use nsh_core::{LiveRegion, prelude::*};
+use nsh_core::{FadingEdge, LiveRegion, prelude::*};
 
 use super::{
     chips::Tone,
     icons::{Icon, icon},
+    motion,
     theme::warning,
 };
+
+/// The fade at the ends of a scrolling area that has more beyond them, so that a row cut by the edge does
+/// not read as the last one.
+pub(crate) const MORE_BEYOND: FadingEdge = FadingEdge { start: Points(20.0), end: Points(20.0) };
 
 /// The page's header: title, summary and the actions at the right.
 fn header(
@@ -55,6 +60,7 @@ pub(crate) fn page_with(
 ) -> impl IntoElement {
     view()
         .flex_1()
+        .bind_motion(&motion::page())
         .child(header(title, summary, actions))
         .child(scroll().flex_1().child(view().px_8().py_6().gap_6().child(body)))
 }
@@ -68,12 +74,34 @@ pub(crate) fn page_fill(
 ) -> impl IntoElement {
     view()
         .flex_1()
+        .bind_motion(&motion::page())
         .child(header(title, summary, actions))
         .child(view().flex_1().min_h(px(0.0)).px_8().pt_5().pb_6().gap_4().child(body))
 }
 
 /// A card with a title.
 pub(crate) fn card(title: impl Into<SharedString>, body: impl IntoElement) -> impl IntoElement {
+    card_frame().child(card_title(title)).child(body)
+}
+
+/// A card about something that is on or off as a whole: `control` turns it from beside the title, and
+/// `hint` says what off means.
+pub(crate) fn card_with_control(
+    title: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+    control: impl IntoElement,
+    body: impl IntoElement,
+) -> impl IntoElement {
+    let said = view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_1()
+        .child(card_title(title))
+        .child(text(hint.into()).text_xs().text_color(move || theme().muted_foreground));
+    card_frame().child(view().flex_row().items_center().gap_4().child(said).child(control)).child(body)
+}
+
+fn card_frame() -> View {
     view()
         .p_5()
         .gap_3()
@@ -81,14 +109,14 @@ pub(crate) fn card(title: impl Into<SharedString>, body: impl IntoElement) -> im
         .border_1()
         .border_color(move || theme().border)
         .bg(move || theme().card)
-        .child(
-            text(title.into())
-                .text_sm()
-                .number_of_lines(1)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(move || theme().card_foreground),
-        )
-        .child(body)
+}
+
+fn card_title(title: impl Into<SharedString>) -> Text {
+    text(title.into())
+        .text_sm()
+        .number_of_lines(1)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(move || theme().card_foreground)
 }
 
 /// A headline number: its label over its value and a note. The value's colour follows its tone.

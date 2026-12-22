@@ -30,7 +30,7 @@ fn typed(symbol: &str, open: &str, close: &str) -> ManualTrade {
         volume: Some(0.5),
         open_time: time(open),
         open_price: Some(1.0850),
-        close_time: time(close),
+        close_time: Some(time(close)),
         close_price: Some(1.08505),
         date_only: false,
         sl: 1.0830,
@@ -149,7 +149,10 @@ fn a_trade_the_trader_typed_is_edited_and_shows_its_new_facts_everywhere() {
     });
     let stored = db.manual_trade(&key).expect("reads").expect("still the trader's trade");
     assert_eq!(stored.close_price, Some(1.0910));
-    assert_eq!(tradelens_core::time::naive(stored.close_time).format("%H:%M").to_string(), "11:30");
+    assert_eq!(
+        tradelens_core::time::naive(stored.close_time.expect("a closed trade")).format("%H:%M").to_string(),
+        "11:30"
+    );
     assert_eq!(db.deals(None).expect("deals").iter().map(|(_, d)| d.ticket).collect::<Vec<_>>(), tickets);
     assert_eq!(db.journal(&key).expect("reads").map(|j| j.notes).as_deref(), Some("vào theo trend"));
 
@@ -385,7 +388,7 @@ fn the_figures_of_the_list_fit_their_columns_and_their_titles() {
         &ManualTrade {
             volume: Some(12.5),
             open_time: time("2026.11.19 08:00:00"),
-            close_time: time("2026.11.19 20:30:00"),
+            close_time: Some(time("2026.11.19 20:30:00")),
             profit: Some(12_345.67),
             result_r: Some(12.5),
             ..typed("EURUSD", "2026.11.19 08:00:00", "2026.11.19 20:30:00")
@@ -521,6 +524,48 @@ fn a_price_typed_with_five_decimals_is_stored_whole_and_a_symbol_in_lower_case_i
     assert_eq!(tradelens_core::time::naive(trade.open_time).format("%H:%M").to_string(), "09:00");
     app.wait_for_within("1.08500", WAIT).expect("shown with the five decimals the symbol has");
     app.wait_for_within("1.08505", WAIT).expect("both prices line up");
+}
+
+#[test]
+fn a_trade_still_running_is_recorded_open_and_gets_its_result_once_it_closes() {
+    let fixture = Fixture::new();
+    fixture.db().upsert_account(&info()).expect("an account");
+    let mut app = fixture.start(1400.0, 1300.0, |_| {});
+    app.press("role:button[Lệnh]").expect("the trades row");
+    app.press("role:button[Thêm lệnh]").expect("the add button");
+    app.wait_for_within("label:Giá ra", WAIT).expect("a closed trade is what the form starts with");
+    app.press("label:Lệnh đang mở").expect("the switch");
+    app.wait_for_gone("label:Giá ra", WAIT).expect("a trade still running has no exit");
+    for gone in ["Thời gian ra", "Lãi/lỗ"] {
+        assert_eq!(app.screen().count(&format!("label:{gone}")), Ok(0), "{gone} waits for the close");
+    }
+    app.type_text("label:Symbol", "eurusd").expect("symbol");
+    let day = a_past_day(3);
+    pick_day(&mut app, "Thời gian vào", day);
+    app.type_text("label:Giờ vào", "0900").expect("a time");
+    app.press_key("enter").expect("kept");
+    app.type_text("label:Khối lượng", "0.5").expect("volume");
+    app.type_text("label:Giá vào", "1.0850").expect("open price");
+    app.press("role:button[Lưu lệnh]").expect("saves");
+    app.wait_for_within("Chi tiết lệnh", WAIT).expect("the trade opens");
+    wait_until("the open trade being stored", || deal_count(&fixture.db()) == 1);
+
+    app.wait_for_within("role:button[Sửa lệnh]", WAIT).expect("it can be edited");
+    app.press("role:button[Sửa lệnh]").expect("the edit button");
+    app.wait_until("the form being filled", WAIT, |screen| {
+        screen.input_text("label:Symbol").is_ok_and(|text| text == Some("EURUSD"))
+    })
+    .expect("filled");
+    assert_eq!(app.screen().count("label:Giá ra"), Ok(0), "the form knows it is still open");
+    app.press("label:Lệnh đang mở").expect("it has closed");
+    app.wait_for_within("label:Giá ra", WAIT).expect("the exit is asked for");
+    pick_day(&mut app, "Thời gian ra", day);
+    app.type_text("label:Giờ ra", "1000").expect("a time");
+    app.press_key("enter").expect("kept");
+    app.type_text("label:Giá ra", "1.0870").expect("close price");
+    app.type_text("label:Lãi/lỗ", "100").expect("profit");
+    app.press("role:button[Lưu thay đổi]").expect("saves");
+    wait_until("the exit being stored", || deal_count(&fixture.db()) == 2);
 }
 
 #[test]

@@ -7,9 +7,13 @@ use tradelens_core::{
     Db,
     catalog::{CatalogItem, CatalogKind},
     db::AccountDeletion,
-    model::{AccountInfo, ChecklistItem, Deal, DealBatch, DealEntry, DealKind, JournalEntry, Rules, TradeKey},
+    model::{
+        AccountInfo, ChecklistItem, Deal, DealBatch, DealEntry, DealKind, JournalEntry, ManualTrade, Rules, Side,
+        Trade, TradeKey,
+    },
     playbook::Playbook,
     sync::{Change, FieldOp, entity},
+    trades::build_trades,
 };
 
 fn db() -> Db {
@@ -786,28 +790,15 @@ fn login_0_is_never_stored_from_a_terminal_or_from_another_device() {
 #[test]
 fn typed_trades_of_two_accounts_do_not_make_them_twins() {
     let mut db = db();
-    let typed = tradelens_core::model::ManualTrade {
-        symbol: "EURUSD".into(),
-        side: tradelens_core::model::Side::Long,
-        volume: Some(0.5),
-        open_time: 1_763_000_000_000,
-        open_price: Some(1.1),
-        close_time: 1_763_000_600_000,
-        close_price: Some(1.104),
-        date_only: false,
-        sl: 0.0,
-        tp: 0.0,
-        profit: Some(20.0),
-        commission: 0.0,
-        swap: 0.0,
-        result_r: None,
-    };
     let mut ids = Vec::new();
     for login in ["111111", "222222"] {
         let info = AccountInfo { login: login.into(), server: "Broker-Live".into(), ..AccountInfo::default() };
         let id = db.upsert_account(&info).expect("account");
-        // Typed trades are numbered per account (-1, -2…): both accounts hold the same tickets.
-        let key = db.add_manual_trade(id, &typed).expect("typed");
+        // Up to 0.3.6 typed trades were numbered per account (-1, -2…): both accounts hold the same tickets.
+        let typed = Deal { order: -2, position_id: -2, ..deal(-2, 0.0) };
+        db.upsert_batch(&DealBatch { account: info, deals: vec![typed], positions: Vec::new() }, "manual")
+            .expect("typed");
+        let key = TradeKey { account_id: id, position_id: -2, segment: 0 };
         db.save_journal(&key, &entry("của riêng tài khoản này")).expect("saved");
         ids.push(id);
     }
@@ -864,4 +855,76 @@ fn a_copys_missed_trades_and_own_checklist_move_with_its_journal() {
         assert_eq!(journal(device, real).checklist, [item.id], "the moved journal keeps its tick");
     }
     assert_same(&a, &b);
+}
+
+/// A trade as it is typed: a sell with its entry, stop and target, still open.
+fn typed_open() -> ManualTrade {
+    ManualTrade {
+        symbol: "USDJPY".into(),
+        side: Side::Short,
+        volume: None,
+        open_time: 1_763_000_000_000,
+        open_price: Some(151.564),
+        close_time: None,
+        close_price: None,
+        date_only: false,
+        sl: 151.595,
+        tp: 151.469,
+        profit: None,
+        commission: 0.0,
+        swap: 0.0,
+        result_r: None,
+    }
+}
+
+fn trades(db: &Db, account_id: i64) -> Vec<Trade> {
+    let deals: Vec<Deal> = db.deals(None).expect("deals").into_iter().map(|(_, deal)| deal).collect();
+    build_trades(account_id, &deals)
+}
+
+#[test]
+fn a_trade_closed_on_one_device_and_edited_on_the_other_is_one_closed_trade() {
+    let (mut a, mut b) = (db(), db());
+    let (ia, ib) = (account(&mut a), account(&mut b));
+    let key = a.add_manual_trade(ia, &typed_open()).expect("typed");
+    round(&mut a, &mut b);
+    let there = TradeKey { account_id: ib, ..key.clone() };
+    // Apart, one device closes the trade and the other gives its lot and moves its stop.
+    let closed = ManualTrade {
+        close_time: Some(1_763_000_600_000),
+        close_price: Some(151.469),
+        result_r: Some(3.06),
+        ..typed_open()
+    };
+    a.update_manual_trade(&key, &closed).expect("closed");
+    tick();
+    b.update_manual_trade(&there, &ManualTrade { volume: Some(0.2), sl: 151.7, ..typed_open() }).expect("edited");
+    round(&mut a, &mut b);
+    assert_same(&a, &b);
+    for (db, account, key) in [(&a, ia, &key), (&b, ib, &there)] {
+        let all = trades(db, account);
+        let [trade] = all.as_slice() else { panic!("one trade: {all:?}") };
+        assert!(trade.is_closed() && trade.prices_known() && trade.volume_known(), "{trade:?}");
+        assert_eq!((trade.close_price, trade.sl, trade.tp), (Some(151.469), 151.7, 151.469));
+        // The form says the same as the lists.
+        let form = db.manual_trade(key).expect("reads").expect("the trader's own");
+        assert_eq!(form, ManualTrade { volume: Some(0.2), sl: 151.7, ..closed.clone() });
+    }
+}
+
+#[test]
+fn trades_typed_on_two_devices_apart_are_two_trades() {
+    let (mut a, mut b) = (db(), db());
+    let (ia, ib) = (account(&mut a), account(&mut b));
+    let closed = ManualTrade { close_time: Some(1_763_000_600_000), close_price: Some(151.469), ..typed_open() };
+    // Tickets of one second differ by chance alone: the second device types a moment later.
+    a.add_manual_trade(ia, &closed).expect("typed");
+    std::thread::sleep(Duration::from_millis(1100));
+    b.add_manual_trade(ib, &ManualTrade { symbol: "EURUSD".into(), ..typed_open() }).expect("typed");
+    round(&mut a, &mut b);
+    assert_same(&a, &b);
+    let mut symbols: Vec<(String, bool)> =
+        trades(&a, ia).into_iter().map(|trade| (trade.symbol.clone(), trade.is_closed())).collect();
+    symbols.sort();
+    assert_eq!(symbols, [("EURUSD".to_owned(), false), ("USDJPY".to_owned(), true)]);
 }

@@ -32,6 +32,11 @@ pub(crate) fn open() {
     global::<Open>().set(Open(true));
 }
 
+/// Whether the palette is open now (not tracked).
+pub(crate) fn is_open() -> bool {
+    global::<Open>().get_untracked().0
+}
+
 /// Closes the palette.
 pub(crate) fn close() {
     global::<Open>().set(Open(false));
@@ -238,7 +243,7 @@ fn layer() -> impl IntoElement {
                 let target = shown.with(|hits| hits.iter().find(|h| row_id(h) == id).and_then(Hit::target));
                 close();
                 if let Some(target) = target {
-                    show(target);
+                    nav::leave(move || show(target));
                 }
             },
             close,

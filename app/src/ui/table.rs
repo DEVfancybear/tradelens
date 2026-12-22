@@ -3,14 +3,17 @@
 use std::rc::Rc;
 
 use nsh_base::{
-    DataTableCell, DataTableClasses, DataTableColumn, DataTablePress, DataTableRows, DataTableSort,
-    DataTableSortDirection, button, data_table, data_table::DataTableAlign, theme,
+    DataTableCell, DataTableClasses, DataTableColumn, DataTableContextMenu, DataTablePress, DataTableRows,
+    DataTableSort, DataTableSortDirection, button, data_table,
+    data_table::{DataTableAlign, DataTableApi},
+    theme,
 };
 use nsh_core::{Checked, prelude::*};
 
 use super::{
     chips::{Tone, chip, pnl_text},
     icons::{Icon, icon},
+    menu::{self, MenuAction},
     parts::empty_state,
     theme as tokens,
 };
@@ -286,25 +289,27 @@ impl Sorting {
 
 /// The trades table. `rows` are read again when they change, in the order `sorting` says;
 /// `on_open` hears the position in `rows` of a row the trader pressed; `on_select` hears the
-/// position of a row whose box was pressed, and whether Shift was held; `empty` gives the
-/// title and hint shown when there are no rows.
+/// position of a row whose box was pressed, and whether Shift was held; `menu_of` gives what a right
+/// click on a row offers; `empty` gives the title and hint shown when there are no rows.
 pub(crate) fn trades_table(
     rows: impl Fn() -> Vec<TradeCells> + Copy + 'static,
     sorting: Sorting,
     on_open: impl Fn(usize) + Copy + 'static,
     on_select: impl Fn(usize, bool) + Copy + 'static,
+    menu_of: impl Fn(usize) -> Vec<MenuAction> + Copy + 'static,
     empty: impl Fn() -> (String, String) + Copy + 'static,
 ) -> impl IntoElement {
-    build(rows, Some(sorting), Shape::Full, (on_open, on_select), empty)
+    build(rows, Some(sorting), Shape::Full, (on_open, on_select, menu_of), empty)
 }
 
 /// The same table for a short, fixed list (the latest trades): titles do not sort.
 pub(crate) fn recent_trades(
     rows: impl Fn() -> Vec<TradeCells> + Copy + 'static,
     on_open: impl Fn(usize) + Copy + 'static,
+    menu_of: impl Fn(usize) -> Vec<MenuAction> + Copy + 'static,
     empty: impl Fn() -> (String, String) + Copy + 'static,
 ) -> impl IntoElement {
-    build(rows, None, Shape::Recent, (on_open, |_, _| {}), empty)
+    build(rows, None, Shape::Recent, (on_open, |_, _| {}, menu_of), empty)
 }
 
 /// The look of the table's parts. The hand shows over the rows' cells, which all open (or tick) on
@@ -325,6 +330,8 @@ fn classes() -> DataTableClasses {
     classes.row = Some("border-b border-border".into());
     classes.row_hover = Some("bg-accent/50".into());
     classes.row_selected = Some("bg-accent".into());
+    // The row a right click opened a menu for, while the menu shows.
+    classes.row_active = Some("bg-accent".into());
     classes.cell = Some("px-3 text-sm cursor-pointer".into());
     classes.fixed_edge = Some("bg-border".into());
     classes
@@ -334,9 +341,14 @@ fn build(
     rows: impl Fn() -> Vec<TradeCells> + Copy + 'static,
     sorting: Option<Sorting>,
     shape: Shape,
-    (on_open, on_select): (impl Fn(usize) + Copy + 'static, impl Fn(usize, bool) + Copy + 'static),
+    (on_open, on_select, menu_of): (
+        impl Fn(usize) + Copy + 'static,
+        impl Fn(usize, bool) + Copy + 'static,
+        impl Fn(usize) -> Vec<MenuAction> + Copy + 'static,
+    ),
     empty: impl Fn() -> (String, String) + Copy + 'static,
 ) -> impl IntoElement {
+    let table = component_ref::<nsh_base::DataTable>();
     let (current, change, sortable) = match sorting {
         Some(Sorting { current, change }) => (Some(current), Some(change), Sortable::Yes),
         None => (None, None, Sortable::No),
@@ -344,6 +356,7 @@ fn build(
     view().flex_1().min_w(px(0.0)).child(
         data_table()
             .flex_1()
+            .component_ref(&table)
             .accessibility_label(t!("ui.table.label"))
             .columns(columns(sortable, shape))
             .data(move || rows_of(&rows()))
@@ -389,6 +402,14 @@ fn build(
                         on_open(row);
                     }
                 }
+            })
+            .on_context_menu(move |asked: &DataTableContextMenu| {
+                let Some(row) = asked.row.and_then(|row| usize::try_from(row).ok()) else { return };
+                menu::open(Point { x: asked.x, y: asked.y }, menu_of(row), move || {
+                    if let Some(table) = table.api::<DataTableApi>() {
+                        table.clear_menu_target();
+                    }
+                });
             })
             // Enter on the row the keyboard selected opens it, as a press on it does.
             .on_row_activate(move |row: &u32| {

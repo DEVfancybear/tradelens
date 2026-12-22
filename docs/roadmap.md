@@ -15,6 +15,7 @@ Ngày là ước lượng cho một người làm toàn thời gian; mỗi mốc
 
 | Bản | Ngày | Có gì | Tải |
 |---|---|---|---|
+| **0.4.0** | 22/12/2026 | **Trợ lý AI** (tắt sẵn, bật ở Cài đặt; dùng gói ChatGPT, OpenAI API key hoặc Gemini API key): gửi ảnh chart hay một câu để ghi, sửa, xoá lệnh (thêm và sửa có "Hoàn tác", xoá phải xác nhận), hỏi về kết quả, tóm tắt tuần/tháng, nhận xét từng lệnh; chỉ gửi đi phần dữ liệu người dùng cho phép, không đặt hay sửa lệnh trên MT5. Lệnh đang mở nhập tay được; lệnh nhập tay không vào hoặc ra sau thời điểm hiện tại. Nút trang trước / trang sau, phím tắt, menu chuột phải ở bảng Lệnh, hỏi trước khi rời form chưa lưu. Tổng kết, Nguồn dữ liệu và Chi tiết lệnh đủ hai cột ở cỡ cửa sổ mặc định; hết chữ đè cột bên cạnh. NSH 0.10.1. Bản 0.3.6 tự cập nhật lên bản này | [Release v0.4.0](https://github.com/DEVfancybear/tradelens/releases/tag/v0.4.0): `TradeLens-0.4.0-windows-x86_64.zip` và `TradeLens-macos.dmg` |
 | **0.3.6** | 10/12/2026 | Thêm/Sửa lệnh tay không còn trường bắt buộc: nhập gì lưu nấy (form trống thành lệnh hôm nay, không symbol), cần thì sửa sau. Lệnh mới vào đúng tài khoản đầu tiên cả khi form mở trước lúc dữ liệu đọc xong (trước đó rơi vào "Tài khoản nhập tay"). Bảng Lệnh hiện bàn tay trên mọi ô của hàng và nút sort, không còn hiện ở khoảng trống dưới hàng cuối. Lệnh vào đúng giá kế hoạch không còn bị ghi "trượt giá". NSH 0.9.0. Bản 0.3.5 tự cập nhật lên bản này | [Release v0.3.6](https://github.com/DEVfancybear/tradelens/releases/tag/v0.3.6): `TradeLens-0.3.6-windows-x86_64.zip` và `TradeLens-macos.dmg` |
 | **0.3.5** | 03/12/2026 | Import file xlsx của MT5 đọc đúng số khi file có cột Cost của bản terminal mới (trước đó lãi/lỗ ra 0, số dư sai mà không báo lỗi); HTML và xlsx giờ đọc bố cục cột ở cùng một chỗ. Số tiền lớn (ví dụ +$399,703.50) ở ô Lịch, ô Tuần, bảng lệnh trong ngày và bảng Phân tích co chữ cho vừa thay vì chỉ còn dấu "+". Chữ của bảng trống không còn tối trên giao diện tối. Build dev nhẹ hơn (thư mục build từ 35 GB còn 14 GB). Bản 0.3.4 tự cập nhật lên bản này | [Release v0.3.5](https://github.com/DEVfancybear/tradelens/releases/tag/v0.3.5): `TradeLens-0.3.5-windows-x86_64.zip` và `TradeLens-macos.dmg` |
 | **0.3.4** | 03/12/2026 | Import báo cáo MT5 HTML từ bản terminal mới đọc đúng số: các ô ẩn (cột Cost) từng làm lệch cột tiền, nên lãi/lỗ, khoản nạp và số dư sai (Tổng quan ra 0 lệnh thắng, -99.9%). Import lại cùng báo cáo không tạo lệnh trùng. R không còn tính từ SL đã dời về hoà vốn hoặc sang bên có lãi (trước ra hàng tỷ R). Xoá bản terminal MT5 thử lại khi Windows còn giữ file. NSH 0.8.0. Bản 0.3.3 tự cập nhật lên bản này | [Release v0.3.4](https://github.com/DEVfancybear/tradelens/releases/tag/v0.3.4): `TradeLens-0.3.4-windows-x86_64.zip` và `TradeLens-macos.dmg` |
@@ -109,6 +110,15 @@ Bộ cài chưa ký số nên Windows SmartScreen có thể cảnh báo (Thông 
 - **Còn lại của v0.4:** copier nhiều tài khoản (cách tính lot, đổi symbol, copy ngược, lệnh chờ, chốt an toàn) — chờ chốt
   đặc tả với người dùng; kiểm tra trên MT5 thật (máy dev chưa có Python và MT5).
 
+## Trợ lý AI (22/12/2026)
+
+- **Ba cách kết nối**, chọn ở Cài đặt, tắt sẵn: đăng nhập bằng gói ChatGPT, OpenAI API key, Gemini API key.
+- **Màn Trợ lý AI** (`pages/assistant.rs`): gửi ảnh chart (kéo thả, dán, chọn file) để ghi lệnh, sửa, xoá, hỏi về kết quả.
+  Thêm và sửa có "Hoàn tác"; xoá phải bấm xác nhận trên thẻ.
+- **Tóm tắt tuần / tháng** ở Tổng kết và **nhận xét từng lệnh** ở chi tiết lệnh; chèn vào tổng kết hoặc ghi chú khi người dùng bấm.
+- **Lệnh đang mở nhập tay:** công tắc "Lệnh đang mở" ở Nhập lệnh, vì ảnh gửi lên thường là lệnh chưa đóng.
+- Thử không cần tài khoản: setting `ai.url` trỏ tới một máy chủ giả; `TRADELENS_KEYRING` đổi tên ngăn khoá của bản thử.
+
 ## Đã làm trong v0.3
 
 - **Sync nhiều máy** (`crates/cloud`, `crates/core::sync`): nhật ký thay đổi theo từng trường, gộp theo lần sửa mới nhất,
@@ -121,8 +131,7 @@ Bộ cài chưa ký số nên Windows SmartScreen có thể cảnh báo (Thông 
 
 ## Để sau (chưa xếp lịch)
 
-- **Tóm tắt tuần bằng AI** (tắt mặc định, key riêng): người dùng quyết định chưa cần; crate `tradelens-cloud::ai` và thẻ
-  tắt ở Tổng kết giữ nguyên, chưa nối.
+- Trợ lý AI: chưa đọc và chưa ghi được lệnh bỏ lỡ; cuộc trò chuyện chưa lưu qua lần mở app sau.
 - Mã hoá đầu cuối bằng passphrase, dọn file `changes/` cũ, Dropbox (xem `docs/cloud-sync.md`).
 
 ## Thay đổi 23/11/2026: bỏ EA và bridge

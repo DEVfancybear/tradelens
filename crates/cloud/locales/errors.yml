@@ -111,27 +111,60 @@ cloud.store.unreadable_token:
   vi: "token đã lưu không đọc được: %{error}"
   en: "the saved token cannot be read: %{error}"
 
-cloud.ai.off:
-  vi: "AI review đang tắt"
-  en: "AI review is off"
-cloud.ai.prompt.intro:
-  vi: "Bạn là người kèm cặp kỷ luật giao dịch. Dựa trên nhật ký tuần %{week} dưới đây, hãy:\n1. Chỉ ra tối đa 3 khuôn mẫu lặp lại (lỗi, cảm xúc, thời điểm, setup).\n2. Nêu setup nào đang hiệu quả, setup nào nên tạm dừng, kèm số liệu.\n3. Đề xuất 3 việc cụ thể cho tuần sau.\nKhông đưa ra khuyến nghị mua bán hay dự báo giá. Trả lời bằng tiếng Việt, ngắn gọn.\n"
-  en: "You are a trading discipline coach. Based on the journal of week %{week} below:\n1. Point out at most 3 repeated patterns (mistakes, emotions, timing, setups).\n2. Say which setup is working and which one should be paused, with figures.\n3. Suggest 3 concrete things to do next week.\nDo not recommend buying or selling or forecast prices. Answer in English, briefly.\n"
-cloud.ai.prompt.overview:
-  vi: "Tổng quan: %{trades} lệnh, win rate %{win_rate}%, tổng %{total_r}R, kỳ vọng %{expectancy}R/lệnh, %{violations} vi phạm quy tắc, %{missed} lệnh bỏ lỡ (%{missed_r}R)."
-  en: "Overview: %{trades} trades, win rate %{win_rate}%, total %{total_r}R, expectancy %{expectancy}R/trade, %{violations} rule violations, %{missed} missed trades (%{missed_r}R)."
-cloud.ai.prompt.by_setup:
-  vi: "\nTheo setup:"
-  en: "\nBy setup:"
-cloud.ai.prompt.setup_line:
-  vi: "- %{name}: %{trades} lệnh, win %{win}%, %{r}R"
-  en: "- %{name}: %{trades} trades, win %{win}%, %{r}R"
-cloud.ai.prompt.mistakes:
-  vi: "\nLỗi:"
-  en: "\nMistakes:"
-cloud.ai.prompt.mistake_line:
-  vi: "- %{name}: %{times} lần, %{r}R"
-  en: "- %{name}: %{times} times, %{r}R"
-cloud.ai.prompt.notes:
-  vi: "\nGhi chú của trader:"
-  en: "\nThe trader's notes:"
+cloud.ai.error.bad_key:
+  vi: "Khoá API không dùng được. Hãy kiểm tra lại khoá trong Cài đặt."
+  en: "The API key does not work. Check it in Settings."
+cloud.ai.error.no_credit:
+  vi: "Tài khoản API đã hết tiền hoặc hết hạn mức. Hãy kiểm tra phần thanh toán ở trang của nhà cung cấp."
+  en: "The API account is out of credit or over its quota. Check its billing on the provider's page."
+cloud.ai.error.busy:
+  vi: "Đã hỏi quá nhiều trong thời gian ngắn. Hãy chờ một lát rồi thử lại."
+  en: "Too many questions in a short time. Wait a moment and try again."
+cloud.ai.error.overloaded:
+  vi: "Dịch vụ AI đang quá tải hoặc gặp sự cố. Hãy thử lại sau ít phút."
+  en: "The AI service is overloaded or has a problem. Try again in a few minutes."
+cloud.ai.error.unknown_model:
+  vi: "Không dùng được mô hình “%{model}”. Hãy chọn mô hình khác trong Cài đặt."
+  en: "The model “%{model}” cannot be used. Choose another one in Settings."
+cloud.ai.error.effort_refused:
+  vi: "Mô hình “%{model}” không nhận mức suy nghĩ đang chọn. Hãy chọn mức khác trong Cài đặt."
+  en: "The model “%{model}” does not take the thinking level chosen. Choose another one in Settings."
+cloud.ai.error.blocked:
+  vi: "Dịch vụ AI từ chối trả lời nội dung này."
+  en: "The AI service refused to answer this."
+cloud.ai.error.cut_short:
+  vi: "AI không trả lời trọn vẹn. Hãy thử lại, hoặc hỏi ngắn hơn."
+  en: "The AI did not finish its answer. Try again, or ask for less."
+cloud.ai.error.interrupted:
+  vi: "Mất kết nối giữa chừng khi AI đang trả lời. Hãy thử lại."
+  en: "The connection was lost while the AI was answering. Try again."
+cloud.ai.error.stopped:
+  vi: "Đã dừng."
+  en: "Stopped."
+cloud.ai.error.sign_in_again:
+  vi: "Phiên đăng nhập ChatGPT đã hết. Hãy đăng nhập lại trong Cài đặt."
+  en: "The ChatGPT session has ended. Sign in again in Settings."
+cloud.ai.error.plan_not_shared:
+  vi: "Bạn chưa cho phép TradeLens dùng gói ChatGPT. Hãy đăng nhập lại và đồng ý quyền này."
+  en: "You have not allowed TradeLens to use your ChatGPT plan. Sign in again and agree to this permission."
+cloud.ai.error.plan_limit:
+  vi: "Gói ChatGPT của bạn đã hết lượt dùng cho lúc này. Xem lượt dùng ở https://chatgpt.com/settings/usage"
+  en: "Your ChatGPT plan has reached its usage limit for now. See your usage at https://chatgpt.com/settings/usage"
+cloud.ai.error.plan_not_eligible:
+  vi: "Gói ChatGPT này chưa dùng được với ứng dụng ngoài. Bạn có thể dùng khoá API thay thế."
+  en: "This ChatGPT plan cannot be used with other apps. You can use an API key instead."
+cloud.ai.error.plan_unavailable:
+  vi: "ChatGPT tạm thời không kiểm tra được gói của bạn. Hãy thử lại sau ít phút."
+  en: "ChatGPT cannot check your plan at the moment. Try again in a few minutes."
+cloud.ai.error.service:
+  vi: "Dịch vụ AI trả lỗi %{status}: %{message}"
+  en: "The AI service returned an error %{status}: %{message}"
+cloud.ai.no_client_issued:
+  vi: "OpenAI không trả mã ứng dụng"
+  en: "OpenAI did not return an app id"
+cloud.ai.no_refresh_token:
+  vi: "OpenAI không trả phiên đăng nhập dùng lâu dài"
+  en: "OpenAI did not return a lasting session"
+cloud.ai.identity_mismatch:
+  vi: "thông tin tài khoản OpenAI trả về không khớp lần đăng nhập này"
+  en: "the account information OpenAI returned does not match this sign-in"

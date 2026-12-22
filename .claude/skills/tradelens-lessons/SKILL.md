@@ -118,6 +118,47 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** on Lệnh, a filter that matched nothing showed "Không có lệnh nào khớp bộ lọc" in black on the dark theme, barely visible (user's screenshot, 0.3.4). The hint under it had `muted_foreground` and read fine; the title had no colour and inherited one. The table puts its empty slot in an overlay and places it again each time the rows run out; on Tổng quan, where the slot shows from the start, the inherited ink was right, so the bad case seems to be the slot placed again after rows were shown.
 - **Check:** `a_filter_that_matches_nothing_says_so_in_the_ink_of_the_dark_theme` (`app/tests/trades.rs`) reads the title's colour with `span_style` against the dark `foreground` token. It passes without the fix too (headless resolves the inherited ink), so check on the real app: dark theme, Lệnh, type a search that matches nothing.
 
+### 1.18 What the trader does to leave a page goes through `nav::leave`
+- **Rule:** a press that takes the trader from a page they may have typed in to another one calls `nav::leave(move || nav::…)` (or `nav::open(route)` for a sidebar row), never `nav::go` / `nav::show_trade` directly. A page that keeps edits in signals says what happens to them while it is built: `leaving::save_first` when it can save by itself, `leaving::ask_when` for a form that may be incomplete. Only the page's own save, cancel and delete go on with the raw functions.
+- **Why:** the sidebar called `nav::go`, so a journal, the answers of a review or a half-typed trade were gone at the next press of a row, without a word; only the page's own "‹ Lệnh" saved.
+- **Check:** `rg -n 'nav::(go|show_trade|show_journal_day)\(' app/src` and look at each caller: can something be typed on that page? `app/tests/navigation.rs` covers each kind.
+
+### 1.19 A shortcut is listed in Settings together with a test that presses it
+- **Rule:** a line of `SHORTCUTS` (`pages/settings.rs`) and its handler (`shell.rs`, or the page) come in one change, with a test pressing the key in `app/tests/navigation.rs`. The page's shortcuts do nothing while something covers the page (`shell::page_is_covered`).
+- **Why:** three of the six shortcuts Settings listed since v0.1 (J / K, Ctrl+1…5, Ctrl+Shift+S) had never been wired.
+
+### 1.20 A `data_table` hears the right click itself
+- **Rule:** the menu of a row is opened from the table's `on_context_menu` with `ui::menu::open`, not by wrapping the table in `nsh_base::context_menu()`.
+- **Why:** the table's hit layer takes the click and reports the row; nothing around it hears it.
+
+### 1.21 The theme's font tokens are lists of families
+- **Rule:** compare the first family of `theme().font_mono` / `span_style().font_family` (`name().split(',').next()`), not the whole value.
+- **Why:** since NSH 0.10.1 a token keeps the whole CSS list of `theme.json` (`JetBrains Mono, ui-monospace, monospace`) and the platform falls back through it; 0.10.0 kept the first name only. Three tests comparing the name failed though the figures were drawn the same.
+
+### 1.22 A page in two columns fits the window the app opens with
+- **Rule:** the page is about 979 points wide in the default 1280 window: the main column's minimum, the 24 of the gap and the side
+  column's width stay below that (520 + 24 + 400). A line beside a button takes `flex_1().min_w(px(0.0))` so it wraps in its card.
+- **Why:** with a minimum of 560 the side cards of Tổng kết and Nguồn dữ liệu dropped under the main ones in the window every
+  trader first sees; it showed only on the real app. Once the column was narrower, the hint beside "Đăng nhập" ran out of the card.
+- **Check:** `the_side_cards_stand_beside_the_main_ones_in_the_default_window` (`app/tests/form_layout.rs`), which also refuses a text
+  that ends past its card.
+
+### 1.23 A drop-down list measures its own titles
+- **Rule:** the width of a `select`'s list comes from `width_of_titles` (`ui/controls.rs`), which measures the titles with
+  `theme::medium_width`. Never leave it to the list, and never to `flex_auto` on the rows.
+- **Why:** NSH makes the rows as they scroll into view, so they give the list no width, `w(auto())` or not (longbridge/nsh#7287; 0.7.2 and
+  0.10.1 alike): with "Cao" chosen, the list was as wide as that button and "Mặc định của model" broke into four lines. An example of a
+  desktop popup sets `Os::Windows` and `windowed_root`: the harness is a 390 pt phone by default, where the list is a sheet and looks right.
+- **Check:** the thinking-level test of `app/tests/assistant_screens.rs` opens the list and wants its longest title on one line.
+
+### 1.24 A label and a name in one table row are two columns
+- **Rule:** a chip beside a name gets a column of its own, as wide as `chips::chip_width` of the longest label shown, and the name's column
+  is the one that `grows`. A name that opens something is `controls::cell_button`, whose text stands at the cell's edge. Text that has no
+  room for a column goes under the name in muted `text_xs`; never wrap the chip above the name.
+- **Why:** "Lệnh nổi bật" put the chip and a padded button in one cell. In the default window the name ran over the Setup column; wrapped,
+  the chip stood above it with the name pushed in by the button's padding. The user reported both.
+- **Check:** `the_standout_trades_of_a_review_stand_clear_of_the_columns_beside_them` (`app/tests/form_layout.rs`).
+
 ## 2. Typing lost when data is read again
 
 - **Rule:**
@@ -153,6 +194,11 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** "Thêm lệnh" opened before the accounts were read put the empty list's fallback, the account of hand-entered trades, in the account choice, and the trade was filed there. Found as a flaky `a_price_typed_with_five_decimals…` under a loaded quality gate.
 - **Check:** `a_form_opened_before_the_accounts_are_read_files_the_trade_under_the_first_one` and `an_account_the_trader_picked_stays_when_the_accounts_are_read_again` (`app/tests/trade_editing.rs`).
 
+### 2.6 A setting that is not read yet has no control to press
+- **Rule:** settings kept in a signal that starts as `None` (`Assistant::config`) show their switch only once they are read, and the function that changes them stores nothing while they are `None`. After a restore they are `None` again until the new database is read. Settings read once need this; those read again after each write (`update.rs`, the pages' `query`) put themselves right.
+- **Why:** "Bật trợ lý AI" was on screen, off, before the settings were read. A press then stored `ai.on = 1`, changed nothing on screen, and the read under way left it off: the assistant looked off and came back on at the next start. It showed as one failure of `the_shortcuts_stand_on_the_right_once_the_assistant_has_its_choices` on a loaded gate, after passing many times: a test that fails once is read, not run again.
+- **Check:** `the_switch_waits_for_the_settings_and_nothing_is_stored_before_they_are_read` (`app/src/pages/assistant_settings.rs`).
+
 ## 3. Headless tests
 
 - **Waiting:**
@@ -181,6 +227,15 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **The system clipboard is the developer's too:** `support::Fixture` sets `share.clipboard = memory` (`ui::files::CLIPBOARD_SETTING`), so "Sao chép ảnh" decodes the card but writes nothing to Windows' clipboard. Anything new that writes the clipboard reads that setting first.
   - Why: during a full quality-gate run, `a_trade_is_shared_as_a_picture_that_follows_the_privacy_choice` failed with "Không ghi được ảnh vào clipboard." because another process held the clipboard. Waiting longer (2be1cc4 raised it to `WAIT`) could not help, and every run overwrote what the developer had copied.
   - Check: `copies_stay_off_the_system_clipboard_only_when_the_setting_says_memory` in `ui/files.rs`; with Paint holding the clipboard open, `cargo test -p nsh-app-tradelens --test share_screens` still passes.
+- **`Screen::shows` takes a text, `Screen::matches` a selector.** `shows("role:button[Lưu]")` looks for those very characters and is
+  always false, so `!shows(selector)` passes whatever is on screen. Check: `rg -n 'shows\("(role|label|text|id):' app/tests` prints
+  nothing.
+- **A layout test does not depend on how long the machine's paths are:** Settings and Nguồn dữ liệu show the path of the data file, which is in the temporary folder of the machine running the test. A test that compares heights on such a page takes the path's own height out first.
+  - Why: `the_settings_columns_are_balanced_…` passed on Windows, where the path wraps onto two lines, and failed on the Ubuntu runner, where `/tmp/.tmp…/tradelens.db` takes one: the right column was 16 points shorter.
+  - Check: on Windows, run the test again with `TMP` and `TEMP` set to a short new folder (`C:\<name>`), which gives Linux's one line.
+- **A layout is measured once every part that arrives late is on screen,** not once the first of them is: wait for each text that is read off the thread before calling `layout_nodes()`.
+  - Why: the same test waited for the data file's path only; under load it measured "Về TradeLens" before the line on how the build gets its updates was there, 36 points short.
+  - Check: run the test file many times at once (six copies of the test binary, four times each); one run alone passes.
 - **Temp dirs:** every test database lives in a `tempfile::TempDir` through `Fixture`, so it is removed afterwards. Leaked `.tmp*` folders once filled the disk.
 - **Regression tests:** before trusting a new test, revert the fix, confirm the test fails, then restore the fix.
 - **"Does not happen" is asserted on state, never on a short wait that times out.** Wait for something that shows the work which would have done it has run, then assert the thing is absent.
@@ -197,6 +252,14 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Migrations** change structure only; they never guess what old data means.
   - Example: don't infer "date-only trade" from a 00:00 time. Migration 0013 did that and was removed.
   - To mark missing data, record it at import time, like the `gaps` column (0012).
+- **A trade typed by hand keeps what is known of each end by itself.** The missing price of the exit says nothing of the entry's:
+  read a price with `price > 0`, the volume and the money by the `Gaps` of the deal they come from, never by the trade's union
+  of gaps. Why: closing a trade without its exit price, then editing it, wrote its entry price as unknown. Check:
+  `crates/core/tests/assistant.rs` and `owned_trades.rs`.
+- **The number of a hand-entered trade is never given twice.** `new_tickets` (`db/manual.rs`) makes it from the time and chance,
+  below every number in use and never one with a tombstone. Why: "the lowest minus one" gave a new trade the number of a deleted
+  one, and two devices apart gave the same number to two trades; sync then made one trade of the halves of both. Check:
+  `trades_typed_on_two_devices_apart_are_two_trades`.
 - **The Notion import is dynamic:**
   - Column roles are inferred from content: no column-mapping screen, no hardcoded column names.
   - It reads the `.zip` directly (`*_all.csv`; file names with broken encoding are ignored).
@@ -225,6 +288,10 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
   side or nearer the entry than `STOP_AT_ENTRY` of the price. Why: an averaged entry 1e-14 from a
   break-even stop gave +51 108 265 454 R on average; a BTC stop 0.35 from the entry gave 461 R. Check:
   `the_r_of_a_trade_comes_from_a_stop_on_its_losing_side` (`crates/core/tests/trades.rs`).
+- **A price nobody gave is stored as 0 and enters no calculation.** Ask `Trade::entry_known()` before reading `open_price` and
+  `prices_known()` before reading both; R, the slippage, the realised R of the review and the digits of a symbol all do. Why: a
+  EURUSD trade closed without its exit price counted 0 as the exit and showed −542.5R. Check: `no_r_is_read_from_a_price_that_is_not_known`
+  (`crates/core/tests/owned_trades.rs`) and `a_price_that_is_not_known_is_not_measured_against_the_plan` (`journal.rs`).
 - **A price gap is judged at the decimals it is shown with, never against `f64::EPSILON`.** An
   entry averaged over several deals (`trades.rs`: `entry_value / entry_volume`) carries rounding
   noise, and its average can be finer than the symbol's prices. Why: Chi tiết lệnh showed
@@ -239,6 +306,10 @@ The user is explicit: "kiểm tra = app thật" (check on the real app). Passing
 
 1. **Build:** use a separate `CARGO_TARGET_DIR` per worktree, with `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`.
    - Full debug info filled the disk.
+   - Cargo keeps the test programs of every past build: a day of small edits left 85 GB in `target/debug`, and the gate failed with
+     "no space on device". After a long session, or before a full gate with less than 20 GB free, run
+     `cargo clean -p nsh-app-tradelens -p tradelens-core -p tradelens-cloud -p tradelens-mt5 -p tradelens-update`: the dependencies stay
+     built. The same goes for a worktree's own `target` once its branch is merged.
    - A target dir shared across worktrees served stale builds.
    - The app package is `nsh-app-tradelens`.
 2. **Back up:** copy `%APPDATA%\vn.dat.tradelens` somewhere else before anything that writes data.
@@ -247,6 +318,12 @@ The user is explicit: "kiểm tra = app thật" (check on the real app). Passing
    - To check without touching the real data at all, start the exe with `APPDATA` pointing to a scratch folder (NSH takes the data folder from it), plus `TRADELENS_CLOUD=memory` (no real sign-in, secrets in memory) and `TRADELENS_MT5=memory` (the broker in memory; any login opens a sample account).
    - **Screen access to a dev build:** ask computer-use's `request_access` for `nsh-app-tradelens.exe` (the basename with `.exe`). `TradeLens` grants the user's installed release instead, and the dev build's window stays masked in every screenshot.
    - **While the installed TradeLens is running too,** the dev window (same title) stayed masked in computer-use screenshots even with `nsh-app-tradelens.exe` granted; clicks still reached it. Look through a PowerShell `CopyFromScreen` capture saved to the scratchpad instead, and bring the window forward by its handle (`Get-Process nsh-app-tradelens` → `MainWindowHandle`, `SetForegroundWindow`), since `AppActivate` by title may pick the installed app.
+   - **To check something that keeps a key or a session across restarts,** start the copy with `TRADELENS_KEYRING=<a name of its own>`
+     instead of `TRADELENS_CLOUD=memory`: it gets a drawer of its own in the OS credential store and neither sees nor changes
+     the trader's real sign-ins. Never restart the copy while the trader is signing in in the browser: the page comes back to a
+     port that only that run listens on.
+   - **Computer use does not type into a password field** (the assistant's API key, the MT5 password). The trader types it, or the
+     screen is checked headless with the setting `ai.url` pointing at a local server (`app/tests/assistant_screens.rs`).
 4. **Compare with the design:** compare each screen with `docs/design/screens/<screen>.html` and `screenshots/<screen>.png` at full resolution, zooming into each region. Check hover, the cursor, the date-picker popup, the enlarged image viewer, and both light and dark modes.
    - **The cursor is read, not seen:** screenshots do not show it. Move the pointer with `SetCursorPos` and compare `GetCursorInfo`'s handle with `LoadCursor(IDC_HAND)` / `IDC_ARROW` (in a DPI-aware PowerShell script; screenshot coordinates times the screen's scale).
    - **Keep the window clear of the Claude app's overlay:** while computer use holds the screen, a topmost, click-through window of the Claude app (`Chrome_WidgetWin_1` "Claude", pid of `claude`) covers part of the right of the screen. It takes the pointer's moves but lets clicks through, so a maximised window showed no row hover and no hand over the right-hand columns of Lệnh (R, Setup, Nhật ký, the Net sort button) on NSH 0.8 and 0.9 alike, while presses there worked. Place the app's window left of it (`MoveWindow`) before judging hover or the cursor, and check what is under a point with `WindowFromPoint` when something looks dead.
@@ -349,6 +426,46 @@ The user is explicit: "kiểm tra = app thật" (check on the real app). Passing
 ### 8.8 A test probe never runs its job under a lock
 - **Rule:** take the job out of a `Mutex` in its own statement, then run it. `if let Some(job) = JOB.lock()?.take() { job() }` keeps the guard alive for the whole block (temporaries of the scrutinee live to its end).
 - **Why:** one `with_text` check that failed poisoned `JOB`, and every later unit test reading text failed with "no probe panicked while holding its job": 40 failures for one wrong English string.
+
+## 10. The AI assistant (`core::assistant`, `cloud::ai`, `app/src/assistant.rs`)
+
+- **What the model asks for is checked as if a stranger had typed it.** Every tool checks its arguments (levels on the right side
+  of the entry, times not later than now, names the trader has) and answers a refusal in words the model can act on. Text inside a
+  picture or a note can carry instructions, so nothing is destroyed on the model's word: adding and editing come with "Hoàn tác",
+  deleting only puts a card on screen. Check: `a_deletion_waits_for_the_traders_yes`, `prices_and_times_that_cannot_be_are_refused`.
+- **AI text is shown with `ui::prose`,** which draws no links and fetches no pictures: a picture address in an answer would send
+  what the model put in it to another server. Never hand it to a Markdown component that loads images.
+- **A refusal on the provider's own page never reaches the app.** OpenAI shows an organization's ban
+  (`3p_delegated_access_policy_denied`) or a stale page (`login_challenge_not_found_in_session`, after changing accounts in the
+  open tab) and does not redirect, so the app can only wait. Say so beside "Đang chờ…", and keep nothing of a sign-in that did not
+  finish, so the next one starts clean.
+- **A page that follows its newest content does it from `on_layout`,** of the `scroll()` and of the column inside it, while a
+  signal says the trader has not scrolled up. A plain `scroll()` never fires `on_content_size_change` (only inputs and virtual
+  lists do), and a scroll to the end one frame after the data changed runs before the new answer has its height. Why: once the
+  conversation was taller than the window it stayed where it was, with the new card out of sight below. Check:
+  `a_long_conversation_shows_its_last_answer_until_the_trader_scrolls_up`.
+- **The chart prompt says how to tell an open trade from a closed one,** and a change to it is tried on real pictures with a real
+  model. Why: a running USDJPY sell came back as stopped out at −1R, since candles left of the position box had touched the stop.
+  Entry time is the first candle from the box's left edge that touches the entry; older candles do not count. No test here can see
+  this: the fake service answers what it is told to.
+- **What the switches in Settings promise is checked against every field sent.** "Cho AI xem số tiền" covers volumes too, and each
+  new field of `book.rs` or `facts.rs` asks `ctx.share` first. What the assistant was not shown it must not overwrite either, in
+  the same call that clears it included. Why: `lot` was sent with the switch off, and `clear: ["notes"]` beside `notes` replaced
+  a note the model had never seen. Check: `money_and_notes_are_left_out_until_they_are_shared`.
+- **A switch turned off also covers what was already said.** Every question carries the whole conversation, answers of the tools
+  and pictures included, so turning a share off or choosing another service calls `Assistant::forget`: the screen keeps the
+  conversation, the model starts over. Why: the amounts read while "Cho AI xem số tiền" was on went out again with each later
+  question. Check: `what_is_no_longer_shared_is_not_sent_again_with_the_conversation`.
+- **What a question is about is fixed when it is asked, and a late yes is checked again.** The account in view is taken once in
+  `run` and passed through the rounds; a deletion card keeps what the trades were and `delete` refuses when one is no longer that.
+  Why: looking at another account while the AI was thinking filed the trade there; an old card, pressed after its trade was gone,
+  deleted the trade typed since under the same number. Check: `a_trade_goes_to_the_account_in_view_when_it_was_asked_for`.
+
+- **An answer being written is shown per frame, in whole words, and only its last line changes.** `Reveal` (`assistant/reveal.rs`)
+  hands out what has arrived at the pace it arrives, once per `next_frame()`; `prose_so_far` keys its lines so a finished one is never
+  made again; with reduced motion the text shows at once. Why: the text was put on screen every 80 ms, in lumps of whatever had
+  arrived, with every line made again, and the user saw it stutter. Check: the tests of `reveal.rs` and `prose.rs`; on the real app,
+  start with `NSH_FPS=hidden RUST_LOG=nsh::fps=info`, ask for 400 words and read 60 fps with no long gaps in the log.
 
 ## 9. The Stop hook checks the main checkout
 - The `Stop` hook runs `scripts/quality.sh` in `$CLAUDE_PROJECT_DIR`, the main checkout, not the worktree you work in. When another session has unfinished edits there, the hook fails on code that is not yours: check your own worktree with the same commands and leave the other session's files alone.

@@ -86,6 +86,9 @@ settings.shortcuts.save_form:
 settings.shortcuts.switch_page:
   vi: "Chuyển trang trong nhóm Giao dịch"
   en: "Switch page in the Trading group"
+settings.shortcuts.history:
+  vi: "Về trang trước / trang sau (hoặc nút bên của chuột)"
+  en: "Previous / next page (or the mouse's side buttons)"
 settings.shortcuts.sync_now:
   vi: "Sync ngay"
   en: "Sync now"

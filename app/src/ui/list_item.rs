@@ -37,45 +37,54 @@ pub(crate) enum Side {
     End,
 }
 
-/// A column of a [`mini_table`]: its heading and where its cells sit. The first column takes the
-/// room that is left; the others are of a fixed width.
+/// A column of a [`mini_table`]: its heading and where its cells sit. One column takes the room that is
+/// left, the first unless another [`grows`](Self::grows); the others are of a fixed width.
 #[derive(Debug, Clone)]
 pub(crate) struct Column {
     pub(crate) title: SharedString,
     pub(crate) side: Side,
-    /// The first column: the narrowest it gets; another: its width. `None`: no minimum for the first
-    /// column, [`CELL_WIDTH`] for the others.
+    /// The column that grows: the narrowest it gets; another: its width. `None`: no minimum for the one
+    /// that grows, [`CELL_WIDTH`] for the others.
     width: Option<f32>,
+    grows: bool,
 }
 
 impl Column {
     pub(crate) fn start(title: impl Into<SharedString>) -> Self {
-        Self { title: title.into(), side: Side::Start, width: None }
+        Self { title: title.into(), side: Side::Start, width: None, grows: false }
     }
 
     pub(crate) fn end(title: impl Into<SharedString>) -> Self {
-        Self { title: title.into(), side: Side::End, width: None }
+        Self { title: title.into(), side: Side::End, width: None, grows: false }
     }
 
-    /// The column with its own width in points; for the first column, the narrowest it gets. A first
-    /// column holding a press target needs one: left to shrink to nothing, its content ran under the
-    /// next cell, which took its presses.
+    /// The column with its own width in points; for the one that grows, the narrowest it gets. It needs one
+    /// when it holds a press target: left to shrink to nothing, its content ran under the next cell, which
+    /// took its presses.
     pub(crate) fn width(self, points: f32) -> Self {
         Self { width: Some(points), ..self }
     }
+
+    /// The column that takes the room that is left, in place of the first.
+    pub(crate) fn grows(self) -> Self {
+        Self { grows: true, ..self }
+    }
 }
 
-/// Width of a column but the first that has none of its own, in points.
+/// Width of a column that has none of its own and does not grow, in points.
 const CELL_WIDTH: f32 = 96.0;
 
 /// A small table of `rows` of cells under the `columns`' headings: for a handful of rows that
 /// need no scrolling or sorting. A row with fewer cells than there are columns leaves the rest empty.
-pub(crate) fn mini_table(columns: Vec<Column>, rows: Vec<Vec<AnyElement>>) -> impl IntoElement {
-    let head = view().flex_row().items_center().gap_3().px_2().pb_2().children(columns.iter().enumerate().map(
-        |(at, column)| {
-            cell(at, Some(column), text(column.title.clone()).text_xs().text_color(move || theme().muted_foreground))
-        },
-    ));
+pub(crate) fn mini_table(mut columns: Vec<Column>, rows: Vec<Vec<AnyElement>>) -> impl IntoElement {
+    if !columns.iter().any(|c| c.grows)
+        && let Some(first) = columns.first_mut()
+    {
+        first.grows = true;
+    }
+    let head = view().flex_row().items_center().gap_3().px_2().pb_2().children(columns.iter().map(|column| {
+        cell(Some(column), text(column.title.clone()).text_xs().text_color(move || theme().muted_foreground))
+    }));
     view().child(head).children(rows.into_iter().map(move |row| {
         view()
             .flex_row()
@@ -85,19 +94,19 @@ pub(crate) fn mini_table(columns: Vec<Column>, rows: Vec<Vec<AnyElement>>) -> im
             .min_h(px(40.0))
             .border_t_1()
             .border_color(move || theme().border)
-            .children(row.into_iter().enumerate().map(|(at, content)| cell(at, columns.get(at), content)))
+            .children(row.into_iter().enumerate().map(|(at, content)| cell(columns.get(at), content)))
     }))
 }
 
-/// One cell of `column`: the first column grows, the others have a width; its side places the content.
-fn cell(at: usize, column: Option<&Column>, content: impl IntoElement) -> View {
+/// One cell of `column`: one column grows, the others have a width; its side places the content.
+fn cell(column: Option<&Column>, content: impl IntoElement) -> View {
     let cell = view().flex_row().items_center().child(content);
     let width = column.and_then(|c| c.width);
-    let cell = if at == 0 {
+    let cell = if column.is_some_and(|c| c.grows) {
         cell.flex_1().min_w(px(width.unwrap_or(0.0)))
     } else {
         // A cell never draws over its neighbour: what does not fit is cut (a chip shrinks to an
-        // ellipsis). The first column is left uncut, so a button there keeps its focus ring.
+        // ellipsis). The one that grows is left uncut, so a button there keeps its focus ring.
         cell.overflow_hidden().w(px(width.unwrap_or(CELL_WIDTH)))
     };
     match column.map_or(Side::Start, |c| c.side) {

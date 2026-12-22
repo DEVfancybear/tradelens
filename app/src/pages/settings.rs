@@ -7,7 +7,9 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use tradelens_core::{Db, DbError, catalog::FieldScope, i18n::Lang, time::TimeDisplay};
 
+use super::assistant_settings::assistant_card;
 use crate::{
+    assistant::assistant,
     i18n, nav,
     store::{Reading, query, writer},
     ui::{
@@ -28,7 +30,8 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("settings.shortcuts.manual_entry", "Ctrl+N"),
     ("settings.shortcuts.next_trade", "J / K"),
     ("settings.shortcuts.save_form", "Ctrl+Enter"),
-    ("settings.shortcuts.switch_page", "Ctrl+1…5"),
+    ("settings.shortcuts.switch_page", "Ctrl+1…9"),
+    ("settings.shortcuts.history", "Alt+← / →"),
     ("settings.shortcuts.sync_now", "Ctrl+Shift+S"),
 ];
 
@@ -129,9 +132,12 @@ pub(crate) fn settings() -> impl IntoElement {
     let remember = move |key: &'static str, value: String| {
         write.run(move |db: &mut Db| db.set_setting(key, &value), move |result| error.set(result.err()));
     };
-    // The design's two columns, with the shortcuts on the left: most of the design's left cards are
-    // not built yet, and with the shortcuts on the right that column was three times as tall as the
-    // left one and the page scrolled in a maximised window (see the design README's table).
+    // The design's two columns. Its shortcuts are on the right, but most of its left cards are not
+    // built yet: they stand on the left, and go where the design has them once the assistant is on and
+    // its choices make the left column the longer one (see the design README's table).
+    let assistant = assistant();
+    let left_is_long = computed(move || assistant.is_on());
+    let shortcuts = move |here: bool| dynamic(move || (left_is_long.get() == here).then(|| untracked(shortcuts_card)));
     page(
         t!("settings.title"),
         t!("settings.summary"),
@@ -148,15 +154,18 @@ pub(crate) fn settings() -> impl IntoElement {
                         .gap_6()
                         .child(appearance_card(looks, remember))
                         .child(time_card(clock, remember))
-                        .child(shortcuts_card()),
+                        .child(assistant_card())
+                        .child(shortcuts(false)),
                 )
                 .child(
                     view()
                         .flex_1()
                         .min_w(px(320.0))
-                        .max_w(px(420.0))
+                        .max_w(px(384.0))
                         .gap_6()
                         .child(data_card(stored))
+                        .child(forms_card())
+                        .child(shortcuts(true))
                         .child(about_card()),
                 ),
         ),
@@ -221,7 +230,7 @@ fn time_card(clock: Signal<TimeDisplay>, remember: impl Fn(&'static str, String)
     )
 }
 
-/// Where the data file is, and the way to the form editor.
+/// Where the data file is.
 fn data_card(stored: Reading<Stored>) -> impl IntoElement {
     let file = move || stored.value().and_then(|s| s.file.clone());
     card(
@@ -251,17 +260,20 @@ fn data_card(stored: Reading<Stored>) -> impl IntoElement {
                         }
                     }
                 },
-            ))
-            .child(
-                view()
-                    .gap_1()
-                    .pt_3()
-                    .child(text(t!("settings.forms")).text_sm().font_weight(FontWeight::MEDIUM))
-                    .child(text(t!("settings.forms.hint")).text_xs().text_color(move || theme().muted_foreground))
-                    .child(view().flex_row().child(action(t!("settings.forms.open"), Variant::Secondary, || {
-                        nav::open_form_editor(FieldScope::Trade);
-                    }))),
-            ),
+            )),
+    )
+}
+
+/// The way to the form editor.
+fn forms_card() -> impl IntoElement {
+    card(
+        t!("settings.forms"),
+        view()
+            .gap_3()
+            .child(text(t!("settings.forms.hint")).text_xs().text_color(move || theme().muted_foreground))
+            .child(view().flex_row().child(action(t!("settings.forms.open"), Variant::Secondary, || {
+                nav::open_form_editor(FieldScope::Trade);
+            }))),
     )
 }
 
@@ -274,10 +286,12 @@ fn shortcuts_card() -> impl IntoElement {
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .py_2()
+                // A point less than the design's 8, for the one row more it has here.
+                .py(px(7.0))
                 .border_b_1()
                 .border_color(move || theme().border)
-                .child(text(t!(what)).text_sm())
+                // Beside its keys, not over them: in the narrower column on the right a long one wraps.
+                .child(text(t!(what)).text_sm().flex_1().min_w(px(0.0)))
                 .child(
                     text(keys)
                         .text_xs()
