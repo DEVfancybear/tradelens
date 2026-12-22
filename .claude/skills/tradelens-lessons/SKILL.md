@@ -189,6 +189,12 @@ an item in the same shape: **Rule**, **Why** (the bug), **Check**.
 - **Why:** on Tổng kết, pressing Tuần/Tháng quickly made the page jump. Each switch dropped the "Câu hỏi tổng kết" form for "Đang tải…" while the next review and template were read, then built it again: the card collapsed to one line and back, and everything under it (Lệnh nổi bật) moved up and down.
 - **Check:** `switching_week_and_month_quickly_keeps_the_review_form_on_screen` (`app/tests/review_screens.rs`) watches every batch with `Headless::observe`: no "Đang tải…" text is set and the form's save button is never removed.
 
+- **Also:** this holds for every card with something to press, not only for forms. Why: "Hàng chờ xem lại" was a `dynamic` over
+  `store.snapshot()`, so each read made its buttons again, even when the queue had not changed; a press under way on "Mở" was lost and
+  `the_review_queue_lists_the_trades_that_need_a_look` failed on a loaded gate (the tests of one binary share the revision, so another
+  test's write makes this page read again). Check: `reading_the_data_again_leaves_the_buttons_of_the_review_queue_in_place`
+  (`app/tests/review_screens.rs`) compares the button's node id before and after a read.
+
 ### 2.5 A default taken from the data follows the data until the trader picks
 - **Rule:** a form's default that comes from the snapshot (the account a new trade goes to) is a `computed` over `store.snapshot()`, and an `effect` sets the field to it while the trader has not chosen; the field's own `on_change` marks it chosen. Never read it once from `snapshot_now()` while the page is built: the page can be built before the first read.
 - **Why:** "Thêm lệnh" opened before the accounts were read put the empty list's fallback, the account of hand-entered trades, in the account choice, and the trade was filed there. Found as a flaky `a_price_typed_with_five_decimals…` under a loaded quality gate.
