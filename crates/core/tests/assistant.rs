@@ -199,7 +199,11 @@ fn prices_and_times_that_cannot_be_are_refused() {
     assert!(journal.refused("add_trade", &backwards).contains("before `opened`"));
     let mut unended = won_sell();
     unended["closed"] = Value::Null;
-    assert!(journal.refused("add_trade", &unended).contains("`closed` is missing"));
+    let why = journal.refused("add_trade", &unended);
+    assert!(why.contains("`closed` is missing") && why.contains("do not ask"), "{why}");
+    unended["opened"] = json!("2026-12-21");
+    let by_its_day = &journal.done("add_trade", &unended).content["stored"];
+    assert_eq!((&by_its_day["opened"], &by_its_day["closed"]), (&json!("2026-12-21"), &json!("2026-12-21")));
     assert!(journal.refused("add_trade", &with(&[("exit", json!(151.5))])).contains("is it closed?"));
     assert!(journal.refused("add_trade", &with(&[("price", json!(1))])).contains("unknown field `price`"));
 
@@ -580,4 +584,180 @@ fn a_card_names_the_account_once_there_are_several() {
     let mut gold = won_sell();
     gold["account_id"] = json!(other);
     assert_eq!(of(&journal.done("add_trade", &gold)).as_deref(), Some("Demo (777001)"));
+}
+
+/// A setup seen on a chart and not taken, whose target was reached afterwards.
+fn missed_buy() -> Value {
+    json!({
+        "symbol": "xauusd", "side": "buy", "seen": "2026-12-21 14:05", "entry": 2650.0, "stop_loss": 2645.0,
+        "take_profit": 2665.0, "outcome_price": 2665.0, "images": [1],
+        "from_trade": null, "account_id": null, "setup": null, "reason": null, "notes": null,
+    })
+}
+
+fn count(journal: &mut Journal, tool: &str) -> Value {
+    journal.done(tool, &json!({})).content["found"].clone()
+}
+
+#[test]
+fn a_missed_trade_goes_to_its_own_list_and_can_be_taken_back() {
+    let mut journal = Journal::new();
+    let mut args = missed_buy();
+    args["reason"] = json!("sợ sau lệnh thua");
+    let reply = journal.done("add_missed_trade", &args);
+    let stored = &reply.content["stored"];
+    assert_eq!(
+        (&stored["symbol"], &stored["side"], &stored["seen"], &stored["images"]),
+        (&json!("XAUUSD"), &json!("buy"), &json!("2026-12-21 14:05"), &json!(1))
+    );
+    assert_eq!((&stored["would_be_r"], &stored["reason"]), (&json!(3.0), &json!("Sợ sau lệnh thua")));
+    let Subject::MissedAdded(line) = &change(&reply).subject else { panic!("a missed trade") };
+    assert_eq!((line.symbol.as_str(), line.images, line.would_be_r), ("XAUUSD", 1, Some(3.0)));
+    assert_eq!(count(&mut journal, "find_trades"), json!(0), "it is no trade");
+    assert_eq!(journal.db.accounts().expect("reads").len(), 0, "and makes no account");
+
+    let found = journal.done("find_missed_trades", &json!({ "symbol": "xau", "reason": "Sợ sau lệnh thua" })).content;
+    assert_eq!((&found["found"], &found["missed_trades"][0]["id"]), (&json!(1), &stored["id"]));
+    assert_eq!(found["r_of_the_ones_that_would_have_won"], json!(3.0));
+    assert_eq!(journal.done("find_missed_trades", &json!({ "to": "2026-12-20" })).content["found"], json!(0));
+
+    undo(&mut journal.db, change(&reply)).expect("taken back");
+    assert_eq!(count(&mut journal, "find_missed_trades"), json!(0));
+    assert_eq!(journal.files().len(), 0, "the image goes with it");
+    assert!(undo(&mut journal.db, change(&reply)).is_err(), "it is taken back once");
+}
+
+#[test]
+fn a_missed_trade_needs_only_its_symbol_and_side() {
+    let mut journal = Journal::new();
+    let reply = journal.done("add_missed_trade", &json!({ "symbol": "eur/usd", "side": "sell" }));
+    assert_eq!(reply.content["stored"]["seen"], json!("2026-12-22 10:00"), "seen now");
+    assert!(reply.content["check"][0].as_str().expect("a remark").contains("seen now"));
+    let by_day = journal.done("add_missed_trade", &json!({ "symbol": "US30", "side": "buy", "seen": "2026-12-20" }));
+    assert_eq!(by_day.content["stored"]["seen"], json!("2026-12-20 00:00"));
+    assert!(journal.refused("add_missed_trade", &json!({ "side": "buy" })).contains("`symbol` is missing"));
+    assert!(journal.refused("add_missed_trade", &json!({ "symbol": "US30" })).contains("`side` is missing"));
+}
+
+#[test]
+fn a_missed_trade_that_cannot_be_or_is_there_already_is_refused() {
+    let mut journal = Journal::new();
+    let with = |name: &str, value: Value| {
+        let mut args = missed_buy();
+        args[name] = value;
+        args
+    };
+    assert!(journal.refused("add_missed_trade", &with("side", json!("sell"))).contains("look at the side"));
+    assert!(journal.refused("add_missed_trade", &with("stop_loss", json!(2651.0))).contains("look at the side"));
+    assert!(journal.refused("add_missed_trade", &with("entry", json!(0))).contains("more than 0"));
+    let future = journal.refused("add_missed_trade", &with("seen", json!("2026-12-22 10:01")));
+    assert!(future.contains("later than now"), "{future}");
+    assert_eq!(journal.files().len(), 0, "nothing is kept of what was refused");
+
+    let reason = journal.run("add_missed_trade", &with("reason", json!("Mất mạng")));
+    assert!(reason.content["options"].as_array().expect("the reasons").contains(&json!("Không ở máy")));
+    let setup = journal.run("add_missed_trade", &with("setup", json!("Breakout")));
+    assert!(setup.is_error() && setup.content["options"].is_array(), "{}", setup.content);
+
+    let mut first = with("reason", json!("Mất mạng"));
+    first["create_options"] = json!(true);
+    let first = journal.done("add_missed_trade", &first);
+    let again = journal.run("add_missed_trade", &with("entry", json!(2650.01)));
+    assert_eq!(again.content["existing"]["id"], first.content["stored"]["id"], "{}", again.content);
+    journal.done("add_missed_trade", &with("allow_duplicate", json!(true)));
+}
+
+#[test]
+fn a_missed_trade_is_edited_and_the_edit_taken_back() {
+    let mut journal = Journal::new();
+    let id = id(&journal.done("add_missed_trade", &missed_buy()));
+    let edit = json!({
+        "id": id, "seen": "2026-12-20", "outcome_price": 2645.0, "reason": "Không ở máy", "append_notes": "Đi ngủ",
+    });
+    let reply = journal.done("update_missed_trade", &edit);
+    let stored = &reply.content["stored"];
+    assert_eq!((&stored["seen"], &stored["would_be_r"]), (&json!("2026-12-20 14:05"), &json!(-1.0)));
+    assert_eq!(change(&reply).fields, [Field::Seen, Field::Outcome, Field::MissedReason, Field::Notes]);
+    assert_eq!((stored.get("notes"), &stored["notes_hidden"]), (None, &json!(true)), "notes are not shared");
+    let over = journal.refused("update_missed_trade", &json!({ "id": id, "clear": ["notes"], "notes": "Khác" }));
+    assert!(over.contains("append"), "{over}");
+    let same = journal.done("update_missed_trade", &json!({ "id": id, "outcome_price": 2645.0 }));
+    assert_eq!(same.effect, Effect::None, "{}", same.content);
+
+    let cleared = journal.done("update_missed_trade", &json!({ "id": id, "clear": ["images", "take_profit"] }));
+    assert_eq!(change(&cleared).fields, [Field::TakeProfit, Field::Images]);
+    assert!(undo(&mut journal.db, change(&reply)).is_err(), "it has changed since that one");
+    undo(&mut journal.db, change(&cleared)).expect("the last change");
+    undo(&mut journal.db, change(&reply)).expect("then the one before");
+    journal.ctx.share.notes = true;
+    let back = &journal.done("find_missed_trades", &json!({})).content["missed_trades"][0];
+    assert_eq!((&back["seen"], &back["images"]), (&json!("2026-12-21 14:05"), &json!(1)));
+    assert_eq!((back.get("notes"), back.get("reason")), (None, None));
+}
+
+#[test]
+fn a_trade_filed_in_the_wrong_list_is_moved_with_its_note_and_images() {
+    let mut journal = Journal::new();
+    // On a server two hours ahead of UTC: a missed trade is kept on the trader's own clock.
+    let info =
+        AccountInfo { login: "7".into(), server: "S".into(), server_offset_min: Some(120), ..AccountInfo::default() };
+    journal.db.upsert_account(&info).expect("account");
+    let mut wrong = won_sell();
+    wrong["notes"] = json!("Bí mật");
+    wrong["tags"] = json!(["Tin tức"]);
+    let trade = id(&journal.done("add_trade", &wrong));
+
+    let moved = journal.done(
+        "add_missed_trade",
+        &json!({ "from_trade": trade, "reason": "Đang họp", "create_options": true, "notes": "Không kịp vào" }),
+    );
+    let stored = &moved.content["stored"];
+    assert_eq!((&stored["symbol"], &stored["seen"]), (&json!("XAUUSD"), &json!("2026-12-21 12:23")));
+    assert_eq!((&stored["would_be_r"], &stored["images"]), (&json!(2.54), &json!(2)));
+    assert!(!moved.content.to_string().contains("Bí mật"), "the note comes along without being told");
+    assert!(moved.content["check"].to_string().contains("tags"), "what is left behind is said: {}", moved.content);
+    let asked = journal.done("delete_trades", &json!({ "ids": [trade] }));
+    assert_eq!(delete(&mut journal.db, deletion(&asked)).expect("deleted"), 1);
+    assert_eq!((count(&mut journal, "find_trades"), journal.files().len()), (json!(0), 2), "the images stay");
+    let error = undo(&mut journal.db, change(&moved)).expect_err("it is the only copy left").to_string();
+    assert!(error.contains("bản duy nhất"), "{error}");
+
+    // And back: it was taken after all.
+    let missed = id(&moved);
+    let back = json!({
+        "from_missed": missed, "symbol": "XAUUSD", "side": "sell", "status": "open", "opened": "2026-12-21 12:23",
+    });
+    let taken = journal.done("add_trade", &back);
+    assert!(taken.content["check"].to_string().contains("reason"), "what is left behind is said: {}", taken.content);
+    let stored = &taken.content["stored"];
+    assert_eq!((&stored["entry"], &stored["stop_loss"]), (&json!(2662.517), &json!(2665.648)));
+    assert_eq!((&stored["images"], &stored["notes_hidden"]), (&json!(2), &json!(true)));
+    undo(&mut journal.db, change(&taken)).expect("the missed trade is still there");
+    assert_eq!(journal.files().len(), 2, "with its images");
+    let taken = journal.done("add_trade", &back);
+    let asked = journal.done("delete_trades", &json!({ "ids": [missed] }));
+    assert_eq!(delete(&mut journal.db, deletion(&asked)).expect("deleted"), 1);
+    assert!(undo(&mut journal.db, change(&taken)).is_err(), "now this one is the only copy");
+    journal.ctx.share.notes = true;
+    let kept = journal.done("get_trade", &json!({ "id": id(&taken) })).content;
+    assert_eq!(kept["notes"], json!("Bí mật\nKhông kịp vào"));
+}
+
+#[test]
+fn trades_and_missed_trades_are_deleted_by_one_yes_or_not_at_all() {
+    let mut journal = Journal::new();
+    let trade = id(&journal.done("add_trade", &open_sell()));
+    let missed = id(&journal.done("add_missed_trade", &missed_buy()));
+    let ids = json!({ "ids": [missed, trade, missed] });
+    assert!(journal.refused("delete_trades", &json!({ "ids": ["missed:99"] })).contains("no missed trade"));
+    let asked = journal.done("delete_trades", &ids);
+    assert_eq!((deletion(&asked).count(), deletion(&asked).missed.len()), (2, 1), "one named twice is one");
+    journal.done("update_missed_trade", &json!({ "id": missed, "stop_loss": 2644.0 }));
+    assert!(delete(&mut journal.db, deletion(&asked)).is_err(), "it is not the one the trader saw");
+    assert_eq!(count(&mut journal, "find_trades"), json!(1), "nothing went");
+
+    let asked = journal.done("delete_trades", &ids);
+    assert_eq!(delete(&mut journal.db, deletion(&asked)).expect("deleted"), 2);
+    assert_eq!((count(&mut journal, "find_trades"), count(&mut journal, "find_missed_trades")), (json!(0), json!(0)));
+    assert_eq!(journal.files().len(), 0);
 }

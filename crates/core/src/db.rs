@@ -864,25 +864,13 @@ impl Db {
 
     // --- missed trades --------------------------------------------------------
 
-    /// Deletes a missed trade and its index entry.
+    /// Deletes a missed trade, its index entry, and the images nothing else uses.
     ///
     /// # Errors
     ///
     /// [`DbError::Sqlite`] when the write fails.
     pub fn delete_missed_trade(&mut self, id: i64) -> Result<()> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let delete = || -> Result<()> {
-            tx.execute("DELETE FROM missed_trades WHERE id = ?1", [id])?;
-            let kind = enum_name(&DocKind::Missed)?;
-            tx.execute("DELETE FROM search_index WHERE kind = ?1 AND reference = ?2", [kind, id.to_string()])?;
-            Ok(())
-        };
-        match views::uid_of(&tx, "missed_trades", id)? {
-            Some(uid) => sync::logged_delete(&tx, entity::MISSED, &uid, delete)?,
-            None => delete()?,
-        }
-        tx.commit()?;
-        Ok(())
+        self.delete_entries(&[], &[id]).map(drop)
     }
 
     /// Missed trades seen between `from` and `to` (Unix milliseconds), newest first.
@@ -902,6 +890,18 @@ impl Db {
             Ok(missed)
         })
         .collect()
+    }
+
+    /// The missed trade `id`, if it is still there.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError`] when the query fails or the stored entry does not parse.
+    pub fn missed_trade(&self, id: i64) -> Result<Option<MissedTrade>> {
+        let json: Option<String> =
+            self.conn.query_row("SELECT json FROM missed_trades WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        let missed = json.map(|json| serde_json::from_str::<MissedTrade>(&json)).transpose()?;
+        Ok(missed.map(|missed| MissedTrade { id, ..missed }))
     }
 
     /// Adds a missed trade (`id` 0) or changes one; returns its id.

@@ -30,6 +30,8 @@ pub(super) struct Row {
     pub(super) r: Option<f64>,
     /// The clock its times are read on.
     pub(super) clock: Clock,
+    /// Minutes the server of its account is ahead of UTC, when known.
+    pub(super) server_offset_min: Option<i32>,
 }
 
 impl Row {
@@ -108,7 +110,7 @@ impl Book {
                 let journal = journals.remove(&trade.key).unwrap_or_default();
                 let origin = origins.get(&(*account_id, trade.key.position_id)).copied().unwrap_or(Origin::Mt5);
                 let r = trade.is_closed().then(|| trade.r_multiple(journal.planned_risk)).flatten();
-                rows.push(Row { r, origin, journal, clock: ctx.clock(offset), trade });
+                rows.push(Row { r, origin, journal, clock: ctx.clock(offset), server_offset_min: offset, trade });
             }
         }
         rows.sort_by_key(|row| std::cmp::Reverse(to_ms(row.closed().unwrap_or_else(|| row.opened()))));

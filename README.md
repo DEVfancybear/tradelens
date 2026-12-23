@@ -48,8 +48,8 @@ tiếng Việt và tiếng Anh, tối hoặc sáng, đổi ngay trong Cài đặ
 
 Trợ lý tắt sẵn; bật trong Cài đặt nếu bạn muốn dùng, bằng gói ChatGPT, OpenAI API key hoặc Gemini API key của bạn.
 
-- **Gửi ảnh chart hoặc một câu** để ghi, sửa hay xoá lệnh. Thêm và sửa có nút **Hoàn tác**; xoá chỉ xảy ra khi bạn xác
-  nhận.
+- **Gửi ảnh chart hoặc một câu** để ghi, sửa hay xoá lệnh và lệnh bỏ lỡ. Thêm và sửa có nút **Hoàn tác**; xoá chỉ xảy ra
+  khi bạn xác nhận.
 - **Hỏi về kết quả của mình**, ví dụ "Lỗi nào làm tôi mất nhiều R nhất 30 ngày qua?". Câu trả lời tính từ chính nhật ký
   của bạn.
 - **Tóm tắt tuần hoặc tháng** ở Tổng kết và **nhận xét từng lệnh** ở Chi tiết lệnh.
@@ -155,8 +155,8 @@ The interface comes in English and Vietnamese, dark or light, and switches at on
 The assistant is off by default. Turn it on in Settings if you want it, with your own ChatGPT plan, OpenAI API key or
 Gemini API key.
 
-- **Send a chart or a sentence** to record, edit or delete a trade. Adding and editing come with **Undo**; nothing is
-  deleted until you confirm.
+- **Send a chart or a sentence** to record, edit or delete a trade or a missed trade. Adding and editing come with
+  **Undo**; nothing is deleted until you confirm.
 - **Ask about your results**, for example "Which mistake cost me the most R in the last 30 days?". Answers are worked out
   from your own journal.
 - **Summaries of the week or month** in Review, and **comments on a single trade** in Trade detail.

@@ -115,6 +115,8 @@ Bộ cài chưa ký số nên Windows SmartScreen có thể cảnh báo (Thông 
 - **Ba cách kết nối**, chọn ở Cài đặt, tắt sẵn: đăng nhập bằng gói ChatGPT, OpenAI API key, Gemini API key.
 - **Màn Trợ lý AI** (`pages/assistant.rs`): gửi ảnh chart (kéo thả, dán, chọn file) để ghi lệnh, sửa, xoá, hỏi về kết quả.
   Thêm và sửa có "Hoàn tác"; xoá phải bấm xác nhận trên thẻ.
+- **Lệnh bỏ lỡ (23/12/2026):** bảo trợ lý thì ảnh hay câu nói được ghi vào Lệnh bỏ lỡ; tìm, sửa, xoá, và chuyển qua lại giữa
+  Lệnh và Lệnh bỏ lỡ kèm ghi chú và ảnh. Lời dặn cho model đặt yêu cầu của người dùng lên trên mọi thói quen mặc định.
 - **Tóm tắt tuần / tháng** ở Tổng kết và **nhận xét từng lệnh** ở chi tiết lệnh; chèn vào tổng kết hoặc ghi chú khi người dùng bấm.
 - **Lệnh đang mở nhập tay:** công tắc "Lệnh đang mở" ở Nhập lệnh, vì ảnh gửi lên thường là lệnh chưa đóng.
 - Thử không cần tài khoản: setting `ai.url` trỏ tới một máy chủ giả; `TRADELENS_KEYRING` đổi tên ngăn khoá của bản thử.
@@ -131,7 +133,7 @@ Bộ cài chưa ký số nên Windows SmartScreen có thể cảnh báo (Thông 
 
 ## Để sau (chưa xếp lịch)
 
-- Trợ lý AI: chưa đọc và chưa ghi được lệnh bỏ lỡ; cuộc trò chuyện chưa lưu qua lần mở app sau.
+- Trợ lý AI: cuộc trò chuyện chưa lưu qua lần mở app sau.
 - Mã hoá đầu cuối bằng passphrase, dọn file `changes/` cũ, Dropbox (xem `docs/cloud-sync.md`).
 
 ## Thay đổi 23/11/2026: bỏ EA và bridge

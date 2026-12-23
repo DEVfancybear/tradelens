@@ -10,10 +10,14 @@ use nsh_core::{LiveRegion, prelude::*};
 use tradelens_cloud::ai::Service;
 use tradelens_core::{
     Side,
-    assistant::{Change, Deletion, Field, Subject, TradeLine},
+    assistant::{Change, Deletion, Field, MissedLine, Subject, TradeLine},
+    model::TradeKey,
 };
 
-use super::assistant_settings::{PLAN_USAGE_URL, service_label};
+use super::{
+    assistant_settings::{PLAN_USAGE_URL, service_label},
+    missed,
+};
 use crate::{
     assistant::{
         Assistant, Missing, assistant,
@@ -291,16 +295,27 @@ fn change_card(assistant: Assistant, id: u64, change: &Change, state: ChangeStat
     match &change.subject {
         // An added trade that was taken back is not there to open.
         Subject::Added(trade) => note()
-            .child(head(t!("assistant.added"), trade))
-            .child(levels(trade))
+            .child(head(t!("assistant.added"), trade.into()))
+            .child(levels(trade.into()))
             .children(state_line)
-            .when(!is_undone, |v| v.child(buttons(open_button(trade).into_element()))),
+            .when(!is_undone, |v| v.child(buttons(open_trade(trade.key.clone()).into_element()))),
         Subject::Edited(trade) => note()
-            .child(head(t!("assistant.edited"), trade))
-            .child(muted(t!("assistant.edited.fields", fields = field_names(&change.fields))))
-            .child(levels(trade))
+            .child(head(t!("assistant.edited"), trade.into()))
+            .child(changed_fields(change))
+            .child(levels(trade.into()))
             .children(state_line)
-            .child(buttons(open_button(trade).into_element())),
+            .child(buttons(open_trade(trade.key.clone()).into_element())),
+        Subject::MissedAdded(missed) => note()
+            .child(head(t!("assistant.missed_added"), missed.into()))
+            .child(levels(missed.into()))
+            .children(state_line)
+            .when(!is_undone, |v| v.child(buttons(open_missed(missed.id).into_element()))),
+        Subject::MissedEdited(missed) => note()
+            .child(head(t!("assistant.missed_edited"), missed.into()))
+            .child(changed_fields(change))
+            .child(levels(missed.into()))
+            .children(state_line)
+            .child(buttons(open_missed(missed.id).into_element())),
         Subject::DayNote { account_id, day } => {
             let (day, account) = (*day, Some(*account_id).filter(|id| *id != 0));
             note().child(bold(t!("assistant.day_note", day = day.format("%d/%m/%Y")))).children(state_line).child(
@@ -313,24 +328,69 @@ fn change_card(assistant: Assistant, id: u64, change: &Change, state: ChangeStat
     }
 }
 
-fn open_button(trade: &TradeLine) -> impl IntoElement + use<> {
-    let key = trade.key.clone();
+fn changed_fields(change: &Change) -> Text {
+    muted(t!("assistant.edited.fields", fields = field_names(&change.fields)))
+}
+
+fn open_missed(id: i64) -> impl IntoElement {
+    action(t!("assistant.open_missed"), Variant::Secondary, move || {
+        missed::select(id);
+        nav::go(Route::Missed);
+    })
+}
+
+fn open_trade(key: TradeKey) -> impl IntoElement {
     action(t!("assistant.open_trade"), Variant::Secondary, move || nav::show_trade(key.clone()))
 }
 
-/// What a card is about: what was done, the symbol, the side, and whether the trade is still open.
-fn head(title: String, trade: &TradeLine) -> impl IntoElement + use<> {
+/// What tells a trade or a missed trade apart from the others.
+struct Named {
+    symbol: String,
+    side: Side,
+    /// The trade is still open, or why the missed one was not taken.
+    mark: Option<(String, Tone)>,
+    when: String,
+    account: Option<String>,
+}
+
+impl From<&TradeLine> for Named {
+    fn from(trade: &TradeLine) -> Self {
+        let when = if trade.time_known { format::short_stamp(trade.opened) } else { format::short_day(trade.opened) };
+        Self {
+            symbol: trade.symbol.clone(),
+            side: trade.side,
+            mark: trade.open.then(|| (t!("assistant.still_open"), Tone::Primary)),
+            when,
+            account: trade.account.clone(),
+        }
+    }
+}
+
+impl From<&MissedLine> for Named {
+    fn from(missed: &MissedLine) -> Self {
+        Self {
+            symbol: missed.symbol.clone(),
+            side: missed.side,
+            mark: missed.reason.clone().map(|reason| (reason, Tone::Neutral)),
+            when: format::short_stamp(missed.seen),
+            account: missed.account.clone(),
+        }
+    }
+}
+
+/// What a card is about: what was done, and to which trade.
+fn head(title: String, named: Named) -> impl IntoElement {
     view()
         .flex_row()
         .flex_wrap()
         .items_center()
         .gap_2()
         .child(bold(title))
-        .child(bold(trade.symbol.clone()))
-        .child(side_chip(trade.side))
-        .when(trade.open, |v| v.child(chip(t!("assistant.still_open"), Tone::Primary)))
-        .child(muted(opened(trade)))
-        .children(trade.account.clone().map(muted))
+        .child(bold(named.symbol))
+        .child(side_chip(named.side))
+        .children(named.mark.map(|(label, tone)| chip(label, tone)))
+        .child(muted(named.when))
+        .children(named.account.map(muted))
 }
 
 fn side_chip(side: Side) -> impl IntoElement {
@@ -340,14 +400,46 @@ fn side_chip(side: Side) -> impl IntoElement {
     }
 }
 
-fn opened(trade: &TradeLine) -> String {
-    if trade.time_known { format::short_stamp(trade.opened) } else { format::short_day(trade.opened) }
+/// The figures of a trade or a missed trade.
+struct Figures {
+    /// Each price with its label; one that is not known shows as a dash.
+    prices: Vec<(String, Option<f64>)>,
+    /// The R it made, or would have made, with its label.
+    r: Option<(String, f64)>,
+    images: usize,
+}
+
+/// The labelled prices every trade has.
+fn planned(entry: Option<f64>, stop_loss: Option<f64>, take_profit: Option<f64>) -> Vec<(String, Option<f64>)> {
+    vec![
+        (t!("assistant.field.entry"), entry),
+        (t!("assistant.field.stop_loss"), stop_loss),
+        (t!("assistant.field.take_profit"), take_profit),
+    ]
+}
+
+impl From<&TradeLine> for Figures {
+    fn from(trade: &TradeLine) -> Self {
+        let mut prices = planned(trade.entry, trade.stop_loss, trade.take_profit);
+        if !trade.open {
+            prices.push((t!("assistant.field.exit"), trade.exit));
+        }
+        Self { prices, r: trade.result_r.map(|r| (t!("assistant.field.result_r"), r)), images: trade.images }
+    }
+}
+
+impl From<&MissedLine> for Figures {
+    fn from(missed: &MissedLine) -> Self {
+        let mut prices = planned(missed.entry, missed.stop_loss, missed.take_profit);
+        prices.push((t!("missed.later_price"), missed.outcome));
+        Self { prices, r: missed.would_be_r.map(|r| (t!("missed.column.if_entered"), r)), images: missed.images }
+    }
 }
 
 /// The prices of a trade side by side, and its R.
-fn levels(trade: &TradeLine) -> impl IntoElement + use<> {
-    let prices = [trade.entry, trade.stop_loss, trade.take_profit, trade.exit];
-    let digits = prices.iter().flatten().map(|price| format::decimals(*price)).max().unwrap_or_default().max(2);
+fn levels(figures: Figures) -> impl IntoElement {
+    let known = figures.prices.iter().filter_map(|(_, price)| *price);
+    let digits = known.map(format::decimals).max().unwrap_or_default().max(2);
     let shown = |price: Option<f64>| price.map_or_else(|| "—".to_owned(), |price| format::price_to(price, digits));
     let figure = |label: String, value: String| {
         view().min_w(px(88.0)).gap_0p5().child(muted(label)).child(figure_text(move || value.clone()).text_sm())
@@ -356,21 +448,18 @@ fn levels(trade: &TradeLine) -> impl IntoElement + use<> {
         .flex_row()
         .flex_wrap()
         .gap_4()
-        .child(figure(t!("assistant.field.entry"), shown(trade.entry)))
-        .child(figure(t!("assistant.field.stop_loss"), shown(trade.stop_loss)))
-        .child(figure(t!("assistant.field.take_profit"), shown(trade.take_profit)))
-        .when(!trade.open, |v| v.child(figure(t!("assistant.field.exit"), shown(trade.exit))))
-        .when_some(trade.result_r, |v, r| {
+        .children(figures.prices.into_iter().map(|(label, price)| figure(label, shown(price))))
+        .when_some(figures.r, |v, (label, r)| {
             let r = format::r_text(Some(r));
             v.child(
                 view()
                     .min_w(px(88.0))
                     .gap_0p5()
-                    .child(muted(t!("assistant.field.result_r")))
+                    .child(muted(label))
                     .child(crate::ui::chips::pnl_text(move || r.clone()).text_sm()),
             )
         })
-        .when(trade.images > 0, |v| v.child(figure(t!("assistant.field.images"), trade.images.to_string())))
+        .when(figures.images > 0, |v| v.child(figure(t!("assistant.field.images"), figures.images.to_string())))
 }
 
 fn field_names(fields: &[Field]) -> String {
@@ -400,14 +489,23 @@ fn field_name(field: Field) -> String {
         Field::Market => t!("assistant.field.market"),
         Field::FollowedPlan => t!("assistant.field.followed_plan"),
         Field::ReviewLater => t!("assistant.field.review_later"),
+        Field::Seen => t!("missed.column.time"),
+        Field::Outcome => t!("missed.later_price"),
+        Field::MissedReason => t!("missed.column.reason"),
         Field::Notes => t!("assistant.field.notes"),
         Field::Images => t!("assistant.field.images"),
     }
 }
 
+/// What a deletion is about, line by line; a missed trade is said to be one.
+fn deletion_lines(deletion: &Deletion) -> impl Iterator<Item = (Named, Option<String>)> {
+    let trades = deletion.trades.iter().map(|trade| (Named::from(trade), None));
+    trades.chain(deletion.missed.iter().map(|missed| (Named::from(missed), Some(t!("assistant.missed_mark")))))
+}
+
 /// The question before a deletion.
 fn delete_card(assistant: Assistant, id: u64, deletion: &Deletion, state: &DeleteState) -> impl IntoElement {
-    let count = deletion.trades.len();
+    let count = deletion.count();
     let more = count.saturating_sub(NAMED);
     let line = match state {
         DeleteState::Deleted(count) => Some(muted(plural!(*count, "assistant.deleted", n = count))),
@@ -422,15 +520,16 @@ fn delete_card(assistant: Assistant, id: u64, deletion: &Deletion, state: &Delet
         .child(
             view()
                 .gap_1()
-                .children(deletion.trades.iter().take(NAMED).map(|trade| {
+                .children(deletion_lines(deletion).take(NAMED).map(|(named, kind)| {
                     view()
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(text(trade.symbol.clone()).text_sm().text_color(move || theme().foreground))
-                        .child(side_chip(trade.side))
-                        .child(muted(opened(trade)))
-                        .children(trade.account.clone().map(muted))
+                        .child(text(named.symbol).text_sm().text_color(move || theme().foreground))
+                        .child(side_chip(named.side))
+                        .children(kind.map(|kind| chip(kind, Tone::Neutral)))
+                        .child(muted(named.when))
+                        .children(named.account.map(muted))
                 }))
                 .when(more > 0, |v| v.child(muted(plural!(more, "assistant.delete.more", n = more)))),
         )

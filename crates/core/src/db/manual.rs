@@ -14,6 +14,7 @@ use super::{
     save_journal_on, sync, views, write_deal, write_index,
 };
 use crate::legacy::ATTACHMENTS_DIR;
+use crate::missed::MissedTrade;
 use crate::model::{Deal, DealEntry, DealKind, JOURNAL_TICKET_BASE, JournalEntry, ManualTrade, Origin, Side, TradeKey};
 use crate::search::DocKind;
 use crate::symbol;
@@ -36,7 +37,9 @@ const LAST_TICKET_SECOND: i64 = JOURNAL_TICKET_BASE / (4 * TRADES_PER_SECOND);
 pub struct Deleted {
     /// How many of the trades asked for were there.
     pub trades: usize,
-    /// Images of the deleted journals that no journal, missed trade or setup uses any more, as paths
+    /// How many of the missed trades asked for were there.
+    pub missed: usize,
+    /// Images of the deleted journals and missed trades that no journal, missed trade or setup uses any more, as paths
     /// relative to the data folder's `attachments/`; their files are removed.
     pub unused_images: Vec<String>,
 }
@@ -394,6 +397,16 @@ impl Db {
     ///
     /// [`DbError::Sqlite`] when the write fails, in which case nothing is deleted.
     pub fn delete_trades(&mut self, keys: &[TradeKey]) -> Result<Deleted> {
+        self.delete_entries(keys, &[])
+    }
+
+    /// Deletes trades as [`Db::delete_trades`] does, and the missed trades `missed` (row ids) with their
+    /// search entries, all in one transaction. The images only they used go too.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Sqlite`] when the write fails, in which case nothing is deleted.
+    pub fn delete_entries(&mut self, keys: &[TradeKey], missed: &[i64]) -> Result<Deleted> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let positions: BTreeSet<(i64, i64)> = keys.iter().map(|k| (k.account_id, k.position_id)).collect();
         let mut deleted = Deleted::default();
@@ -414,6 +427,14 @@ impl Db {
                 })?;
             }
             deleted.trades += usize::from(found);
+        }
+        for &id in missed {
+            let Some(uid) = views::uid_of(&tx, "missed_trades", id)? else { continue };
+            let json: String = tx.query_row("SELECT json FROM missed_trades WHERE id = ?1", [id], |r| r.get(0))?;
+            let gone: MissedTrade = serde_json::from_str(&json)?;
+            shots.extend(gone.screenshots.into_iter().map(|shot| shot.path));
+            sync::logged_delete(&tx, entity::MISSED, &uid, || views::remove(&tx, entity::MISSED, &uid))?;
+            deleted.missed += 1;
         }
         let still_used: BTreeSet<String> = views::attachment_paths(&tx)?.into_iter().collect();
         deleted.unused_images = shots.difference(&still_used).cloned().collect();

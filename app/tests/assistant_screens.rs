@@ -234,6 +234,39 @@ fn a_chart_sent_becomes_a_trade_with_its_picture_and_can_be_taken_back() {
 }
 
 #[test]
+fn a_chart_of_a_missed_trade_goes_to_the_missed_trades() {
+    let fixture = Fixture::new();
+    let service = OpenAi::serve([
+        uses(
+            "add_missed_trade",
+            &json!({
+                "symbol": "USDJPY", "side": "sell", "seen": "2026-12-01 16:20", "entry": 151.564,
+                "stop_loss": 151.595, "take_profit": 151.469, "outcome_price": 151.469, "reason": "Không ở máy",
+                "images": [1],
+            }),
+        ),
+        said("Đã ghi vào Lệnh bỏ lỡ."),
+    ]);
+    let mut app = service.start_talking(&fixture);
+    let (_, picture) = chart(fixture.path());
+    app.drop_files(MESSAGE, vec![picture]).expect("dropped on the page");
+    app.wait_for_within("role:button[Bỏ ảnh 1]", WAIT).expect("the picture is in the message");
+    send(&mut app, "cho vào mục Lệnh bỏ lỡ");
+
+    app.wait_for_within("Đã ghi lệnh bỏ lỡ", WAIT).expect("the card");
+    app.wait_for_within("Đã ghi vào Lệnh bỏ lỡ.", WAIT).expect("the answer");
+    for shown in ["Không ở máy", "151.564", "Giá sau đó", "Nếu đã vào", "+3.1R"] {
+        assert!(app.shows(shown), "the card shows {shown}");
+    }
+    assert_eq!(deals(&fixture), 0, "it is no trade");
+    let missed = fixture.db().missed_trades(0, i64::MAX).expect("reads");
+    assert_eq!((missed.len(), missed[0].screenshots.len()), (1, 1), "kept with its picture");
+    wait_until_answered(&mut app);
+    app.press("role:button[Mở lệnh bỏ lỡ]").expect("the way to it");
+    app.wait_for_within("Sửa lệnh bỏ lỡ", WAIT).expect("its form");
+}
+
+#[test]
 fn a_deletion_waits_for_the_traders_yes() {
     let fixture = Fixture::new();
     let key = won(&mut fixture.db());
