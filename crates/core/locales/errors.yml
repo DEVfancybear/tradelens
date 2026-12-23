@@ -65,6 +65,9 @@ core.manual.open_has_no_result:
 core.assistant.changed_since:
   vi: "không hoàn tác được: nội dung này đã được sửa hoặc xoá sau đó"
   en: "cannot undo: this has been changed or deleted since"
+core.assistant.only_copy:
+  vi: "không hoàn tác được: bản gốc đã bị xoá, đây là bản duy nhất còn lại. Nếu không cần nữa, hãy bảo trợ lý xoá"
+  en: "cannot undo: the original has been deleted and this is the only copy left. If you do not need it, ask the assistant to delete it"
 core.assistant.place_of_shares:
   vi: "Cài đặt → Trợ lý AI"
   en: "Settings → AI assistant"

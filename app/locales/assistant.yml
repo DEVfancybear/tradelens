@@ -155,8 +155,8 @@ assistant.share_notes:
   vi: "Cho AI đọc ghi chú"
   en: "Let the AI read your notes"
 assistant.share_notes.hint:
-  vi: "Ghi chú và luận điểm của lệnh, nhật ký ngày, quy tắc của setup"
-  en: "Notes on trades and why they were entered, the day journal, the rules of setups"
+  vi: "Ghi chú của lệnh và lệnh bỏ lỡ, luận điểm, nhật ký ngày, quy tắc của setup"
+  en: "Notes on trades and missed trades, why trades were entered, the day journal, the rules of setups"
 assistant.share_money:
   vi: "Cho AI xem số tiền"
   en: "Let the AI see money"
@@ -164,8 +164,8 @@ assistant.share_money.hint:
   vi: "Lời lỗ theo tiền và khối lượng. Khi tắt, AI chỉ thấy R và phần trăm"
   en: "Profit and loss in money, and lot sizes. While off, the AI sees only R and percentages"
 assistant.sends:
-  vi: "Mỗi câu hỏi gửi đi: tin nhắn và ảnh của bạn, cùng phần nhật ký cần để trả lời (symbol, giá, thời gian, R, setup, tag, lỗi, cảm xúc, điểm). Về tài khoản MT5, chỉ gửi tên server và 3 số cuối. Trợ lý chỉ ghi vào nhật ký, không đặt, sửa hay đóng lệnh trên MT5."
-  en: "Each question sends your message and pictures, and the part of the journal needed to answer (symbol, prices, times, R, setup, tags, mistakes, emotions, grades). Of your MT5 account, only the server name and the last 3 digits are sent. The assistant only writes in the journal: it does not place, change or close orders in MT5."
+  vi: "Mỗi câu hỏi gửi đi: tin nhắn và ảnh của bạn, cùng phần nhật ký cần để trả lời (symbol, giá, thời gian, R, setup, tag, lỗi, cảm xúc, điểm, lệnh bỏ lỡ và lý do). Về tài khoản MT5, chỉ gửi tên server và 3 số cuối. Trợ lý chỉ ghi vào nhật ký, không đặt, sửa hay đóng lệnh trên MT5."
+  en: "Each question sends your message and pictures, and the part of the journal needed to answer (symbol, prices, times, R, setup, tags, mistakes, emotions, grades, missed trades and why). Of your MT5 account, only the server name and the last 3 digits are sent. The assistant only writes in the journal: it does not place, change or close orders in MT5."
 
 # The conversation.
 assistant.new:
@@ -196,8 +196,8 @@ assistant.empty:
   vi: "Bạn muốn ghi hay hỏi gì?"
   en: "What do you want to record or ask?"
 assistant.empty.hint:
-  vi: "Gửi ảnh chart có entry, SL, TP để ghi thành lệnh. Bạn cũng có thể bảo sửa hay xoá lệnh."
-  en: "Send a chart showing entry, SL and TP to record it as a trade. You can also ask to edit or delete trades."
+  vi: "Gửi ảnh chart có entry, SL, TP để ghi thành lệnh, hoặc nói đó là lệnh bỏ lỡ. Bạn cũng có thể bảo sửa hay xoá."
+  en: "Send a chart showing entry, SL and TP to record it as a trade, or say it is a missed one. You can also ask to edit or delete."
 assistant.suggest.image:
   vi: "Ghi lệnh từ ảnh chart"
   en: "Record a trade from a chart"
@@ -277,6 +277,18 @@ assistant.edited:
 assistant.edited.fields:
   vi: "Đã đổi: %{fields}"
   en: "Changed: %{fields}"
+assistant.missed_added:
+  vi: "Đã ghi lệnh bỏ lỡ"
+  en: "Missed trade recorded"
+assistant.missed_edited:
+  vi: "Đã sửa lệnh bỏ lỡ"
+  en: "Missed trade edited"
+assistant.open_missed:
+  vi: "Mở lệnh bỏ lỡ"
+  en: "Open missed trade"
+assistant.missed_mark:
+  vi: "Bỏ lỡ"
+  en: "Missed"
 assistant.day_note:
   vi: "Đã ghi nhật ký ngày %{day}"
   en: "Daily note written for %{day}"

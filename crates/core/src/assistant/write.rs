@@ -6,16 +6,17 @@ use chrono::NaiveDateTime;
 use serde_json::{Value, json};
 
 use super::{
-    Before, Change, Context, Deletion, Done, Effect, Field, Refusal, Reply, Stored, Subject, TradeLine,
+    Before, Change, Context, Deletion, Done, Effect, Field, MissedLine, Refusal, Reply, Stored, Subject, TradeLine,
     args::{self, Clear, DayNoteArgs, DeleteArgs, Moment, Status, TradeArgs, midnight},
     book::Book,
-    levels,
+    levels, missed,
 };
 use crate::{
     attachments::{self, Attachment},
     catalog::CatalogKind,
     db::{Db, DbError},
     legacy::ATTACHMENTS_DIR,
+    missed::MissedTrade,
     model::{AccountInfo, JournalEntry, MANUAL_LOGIN, MANUAL_NAME, ManualTrade, TradeKey},
     symbol,
     time::{Clock, stored_now},
@@ -28,8 +29,14 @@ pub(super) fn add_trade(db: &mut Db, ctx: &Context, args: &TradeArgs) -> Done<Re
     if args.id.is_some() || !args.clears().is_empty() {
         return Err(Refusal::new("`id` and `clear` are for update_trade: add_trade makes a new trade"));
     }
+    let source = args.from_missed.as_deref().map(|id| missed::named(db, id)).transpose()?;
+    let args = &match &source {
+        Some(source) => laid_under(args, source),
+        None => args.clone(),
+    };
     let book = Book::read(db, ctx)?;
-    let account = match args.account_id.or(ctx.account) {
+    let of_source = source.as_ref().and_then(|source| source.account_id);
+    let account = match args.account_id.or(of_source).or(ctx.account) {
         Some(id) => Some(book.account(id)?),
         None => book.accounts.first(),
     };
@@ -44,21 +51,33 @@ pub(super) fn add_trade(db: &mut Db, ctx: &Context, args: &TradeArgs) -> Done<Re
         && let Some(existing) = levels::duplicate(&book.rows, &trade)
     {
         let refusal = Refusal::new(
-            "this trade is already in the journal (the same instrument, side and prices). To add an image or a \
-             note to it call update_trade with its id; only if the trader says it is another trade, call \
-             add_trade again with allow_duplicate true",
+            "this trade is already in the journal (the same instrument, side and prices). What the trader has told \
+             or sent now goes on that one: call update_trade with its id for the lot, the result, the note, the \
+             images. Only if the trader says it is another trade, call add_trade again with allow_duplicate true",
         );
         return Err(refusal.with("existing", book.brief(existing, ctx)));
     }
     if trade.close_time.is_some() && trade.profit.is_none() && trade.result_r.is_none() {
         notes.push("the result is not known: ask the trader for it, in R or in money");
     }
-    let mut journal = JournalEntry::default();
+    if source.as_ref().is_some_and(|source| source.reason.is_some() || !source.custom.is_empty()) {
+        notes.push(
+            "a trade has no reason for being missed, nor the trader's own fields of a missed trade: what it had of \
+             those was not copied, and goes when the missed trade is deleted. Tell the trader",
+        );
+    }
+    let mut journal = source.as_ref().map_or_default(|source| JournalEntry {
+        playbook_id: source.playbook_id,
+        setup_grade: source.setup_grade.clone(),
+        notes: source.notes.clone(),
+        screenshots: source.screenshots.clone(),
+        ..JournalEntry::default()
+    });
     write_journal(db, &book, &mut journal, args, ctx)?;
     if journal.exit_reason.is_none() {
         journal.exit_reason = reason_told_by(&trade);
     }
-    attachments::append(&mut journal.screenshots, pictures(db, ctx, args)?);
+    attachments::append(&mut journal.screenshots, pictures(db, ctx, args.images.as_deref())?);
 
     let account_id = match account_id {
         Some(id) => id,
@@ -80,15 +99,27 @@ pub(super) fn add_trade(db: &mut Db, ctx: &Context, args: &TradeArgs) -> Done<Re
     let change = Change {
         subject: Subject::Added(book.line(row)),
         fields: Vec::new(),
-        before: Before::NoTrade { after: Box::new(after) },
+        before: Before::NoTrade { after: Box::new(after), from: source.map(|source| source.id) },
     };
     Ok(changed(json!({ "stored": book.full(row, ctx) }), &notes, change))
 }
 
+/// `args` with the prices of the missed trade they leave out; a note is added to the one it has.
+fn laid_under(args: &TradeArgs, source: &MissedTrade) -> TradeArgs {
+    let mut args = args.clone();
+    args.entry = args.entry.or(source.entry);
+    args.stop_loss = args.stop_loss.or(source.stop_loss);
+    args.take_profit = args.take_profit.or(source.take_profit);
+    if args.append_notes.is_none() {
+        args.append_notes = args.notes.take();
+    }
+    args
+}
+
 pub(super) fn update_trade(db: &mut Db, ctx: &Context, args: &TradeArgs) -> Done<Reply> {
     let Some(id) = &args.id else { return Err(Refusal::new("`id` says which trade to change: find_trades gives it")) };
-    if args.account_id.is_some() {
-        return Err(Refusal::new("a trade stays in its account: `account_id` is for add_trade"));
+    if args.account_id.is_some() || args.from_missed.is_some() {
+        return Err(Refusal::new("a trade stays in its account: `account_id` and `from_missed` are for add_trade"));
     }
     let book = Book::read(db, ctx)?;
     let row = book.find(id)?;
@@ -126,7 +157,7 @@ pub(super) fn update_trade(db: &mut Db, ctx: &Context, args: &TradeArgs) -> Done
     {
         journal.exit_reason = reason_told_by(closed);
     }
-    attachments::append(&mut journal.screenshots, pictures(db, ctx, args)?);
+    attachments::append(&mut journal.screenshots, pictures(db, ctx, args.images.as_deref())?);
 
     if let Some(facts) = facts {
         db.update_manual_trade(&key, &facts)?;
@@ -154,7 +185,15 @@ pub(super) fn update_trade(db: &mut Db, ctx: &Context, args: &TradeArgs) -> Done
 pub(super) fn ask_to_delete(db: &Db, ctx: &Context, args: &DeleteArgs) -> Done<Reply> {
     let book = Book::read(db, ctx)?;
     let mut trades: Vec<TradeLine> = Vec::new();
+    let mut missed_facts: Vec<MissedTrade> = Vec::new();
     for id in &args.ids {
+        if missed::is_id(id) {
+            let named = missed::named(db, id)?;
+            if missed_facts.iter().all(|other| other.id != named.id) {
+                missed_facts.push(named);
+            }
+            continue;
+        }
         let named = &book.find(id)?.trade.key;
         // A netting position turned around is several trades of one position, and goes as a whole.
         let goes = |key: &TradeKey| (key.account_id, key.position_id) == (named.account_id, named.position_id);
@@ -164,19 +203,21 @@ pub(super) fn ask_to_delete(db: &Db, ctx: &Context, args: &DeleteArgs) -> Done<R
             }
         }
     }
-    if trades.is_empty() {
-        return Err(Refusal::new("`ids` is empty: find_trades gives the ids"));
+    if trades.is_empty() && missed_facts.is_empty() {
+        return Err(Refusal::new("`ids` is empty: find_trades and find_missed_trades give the ids"));
     }
+    let missed: Vec<MissedLine> = missed_facts.iter().map(|missed| missed::line(&book, missed)).collect();
     let facts = trades.iter().map(|line| db.manual_trade(&line.key)).collect::<crate::db::Result<Vec<_>>>()?;
     let content = json!({
         "waiting": "nothing is deleted yet: the app is now asking the trader to confirm with a button",
         "trades": trades.len(),
+        "missed_trades": missed.len(),
     });
-    Ok(Reply { content, effect: Effect::Confirm(Deletion { trades, facts }) })
+    Ok(Reply { content, effect: Effect::Confirm(Deletion { trades, missed, facts, missed_facts }) })
 }
 
-/// Deletes the trades the trader said yes to, with their journals and images; returns how many were
-/// there. It cannot be undone.
+/// Deletes the trades and missed trades the trader said yes to, with their journals and images; returns
+/// how many were there. It cannot be undone.
 ///
 /// # Errors
 ///
@@ -193,7 +234,15 @@ pub fn delete(db: &mut Db, deletion: &Deletion) -> crate::db::Result<usize> {
             _ => return Err(DbError::Invalid(crate::tr!("core.assistant.not_the_same"))),
         }
     }
-    db.delete_trades(&keys).map(|deleted| deleted.trades)
+    let mut missed = Vec::with_capacity(deletion.missed_facts.len());
+    for asked in &deletion.missed_facts {
+        match db.missed_trade(asked.id)? {
+            Some(now) if now == *asked => missed.push(asked.id),
+            None => {}
+            Some(_) => return Err(DbError::Invalid(crate::tr!("core.assistant.not_the_same"))),
+        }
+    }
+    db.delete_entries(&keys, &missed).map(|deleted| deleted.trades + deleted.missed)
 }
 
 pub(super) fn write_day_note(db: &mut Db, ctx: &Context, args: &DayNoteArgs) -> Done<Reply> {
@@ -228,19 +277,25 @@ pub(super) fn write_day_note(db: &mut Db, ctx: &Context, args: &DayNoteArgs) -> 
     Ok(changed(json!({ "stored": { "day": day.to_string() } }), &[], change))
 }
 
-/// Takes `change` back: an added trade is deleted with its journal and images, an edited one is as
-/// it was, a day's note too.
+/// Takes `change` back: an added trade (or missed trade) is deleted with its journal and images, an
+/// edited one is as it was, a day's note too.
 ///
 /// # Errors
 ///
-/// [`DbError::Invalid`] when what was changed has been changed again since, or is gone;
+/// [`DbError::Invalid`] when what was changed has been changed again since, or is gone, and when it was
+/// copied from a trade deleted since: taking it back would lose the only copy left;
 /// [`DbError::Sqlite`] when the write fails.
 pub fn undo(db: &mut Db, change: &Change) -> crate::db::Result<()> {
     let changed_since = || DbError::Invalid(crate::tr!("core.assistant.changed_since"));
     match (&change.subject, &change.before) {
-        (Subject::Added(line), Before::NoTrade { after }) => {
+        (Subject::Added(line), Before::NoTrade { after, from }) => {
             if stored(db, &line.key)? != **after {
                 return Err(changed_since());
+            }
+            if let Some(source) = from
+                && db.missed_trade(*source)?.is_none()
+            {
+                return Err(only_copy());
             }
             db.delete_trade(&line.key)?;
         }
@@ -255,6 +310,23 @@ pub fn undo(db: &mut Db, change: &Change) -> crate::db::Result<()> {
                 db.save_journal(&line.key, &before.journal)?;
             }
         }
+        (Subject::MissedAdded(line), Before::NoMissed { after, from }) => {
+            if db.missed_trade(line.id)?.as_ref() != Some(&**after) {
+                return Err(changed_since());
+            }
+            if let Some(source) = from
+                && !has_trade(db, source)?
+            {
+                return Err(only_copy());
+            }
+            db.delete_missed_trade(line.id)?;
+        }
+        (Subject::MissedEdited(line), Before::Missed { before, after }) => {
+            if db.missed_trade(line.id)?.as_ref() != Some(&**after) {
+                return Err(changed_since());
+            }
+            db.save_missed_trade(before)?;
+        }
         (Subject::DayNote { account_id, day }, Before::DayNote { before, after }) => {
             if db.day_note(*account_id, *day)? != *after {
                 return Err(changed_since());
@@ -267,7 +339,17 @@ pub fn undo(db: &mut Db, change: &Change) -> crate::db::Result<()> {
     Ok(())
 }
 
-fn changed(mut content: Value, notes: &[&str], change: Change) -> Reply {
+fn only_copy() -> DbError {
+    DbError::Invalid(crate::tr!("core.assistant.only_copy"))
+}
+
+/// Whether the position of `key` still has deals.
+fn has_trade(db: &Db, key: &TradeKey) -> crate::db::Result<bool> {
+    let deals = db.deals(Some(key.account_id))?;
+    Ok(deals.iter().any(|(_, deal)| deal.position_id == key.position_id))
+}
+
+pub(super) fn changed(mut content: Value, notes: &[&str], change: Change) -> Reply {
     if !notes.is_empty()
         && let Some(fields) = content.as_object_mut()
     {
@@ -435,7 +517,14 @@ fn lay_times(
         // A trade told by its day ("thua 1R hôm qua") closed on that day unless told otherwise.
         let same_day = (!opened.1).then_some(opened);
         Some(ended.or(same_day).ok_or_else(|| {
-            Refusal::new("`closed` is missing: when the trade ended. Read it from the chart, or ask the trader")
+            Refusal::new(match base {
+                Some(_) => "`closed` is missing: when the trade ended. Read it from the chart, or ask the trader",
+                None => {
+                    "`closed` is missing: when the trade ended. Read it from the chart. When no chart shows it and the \
+                     trader has not said it, do not ask: give `opened` by its day alone, which stores the trade by \
+                     its day, and put the time it was entered at in the note. Say so to the trader"
+                }
+            })
         })?)
     } else {
         None
@@ -524,7 +613,7 @@ fn write_journal(db: &mut Db, book: &Book, journal: &mut JournalEntry, args: &Tr
         journal.playbook_id = setup.map(|setup| setup.id);
         journal.setup = if setup.is_some() { String::new() } else { name.to_owned() };
     }
-    let unknown = if args.create_options == Some(true) { Unknown::Create } else { Unknown::Refuse };
+    let unknown = Unknown::of(args.create_options);
     let mut key = |kind: CatalogKind, name: &str| option_key(db, book, kind, name, unknown);
     if let Some(name) = &args.setup_grade {
         journal.setup_grade = Some(key(CatalogKind::SetupGrade, name)?);
@@ -572,14 +661,14 @@ fn write_journal(db: &mut Db, book: &Book, journal: &mut JournalEntry, args: &Tr
     Ok(())
 }
 
-fn overwriting_unseen() -> Refusal {
+pub(super) fn overwriting_unseen() -> Refusal {
     Refusal::new(
         "there is already a note here that the trader has not allowed to be sent, and writing over it would lose it: \
          append instead",
     )
 }
 
-fn append_line(text: &mut String, more: &str) {
+pub(super) fn append_line(text: &mut String, more: &str) {
     let more = more.trim();
     if more.is_empty() {
         return;
@@ -625,15 +714,22 @@ fn find_option(book: &Book, kind: CatalogKind, name: &str) -> Option<String> {
 
 /// What a name the trader has no option of comes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Unknown {
+pub(super) enum Unknown {
     /// The model is told which names there are.
     Refuse,
     /// It becomes an option of the trader's.
     Create,
 }
 
+impl Unknown {
+    /// What the `create_options` of a call asks for.
+    pub(super) fn of(create_options: Option<bool>) -> Self {
+        if create_options == Some(true) { Self::Create } else { Self::Refuse }
+    }
+}
+
 /// The key of the option of `kind` named `name`; `unknown` says what a new name comes to.
-fn option_key(db: &mut Db, book: &Book, kind: CatalogKind, name: &str, unknown: Unknown) -> Done<String> {
+pub(super) fn option_key(db: &mut Db, book: &Book, kind: CatalogKind, name: &str, unknown: Unknown) -> Done<String> {
     if let Some(key) = find_option(book, kind, name) {
         return Ok(key);
     }
@@ -648,9 +744,9 @@ fn option_key(db: &mut Db, book: &Book, kind: CatalogKind, name: &str, unknown: 
     .with("options", json!(there_are)))
 }
 
-/// Stores the images the call names in the data folder.
-fn pictures(db: &Db, ctx: &Context, args: &TradeArgs) -> Done<Vec<Attachment>> {
-    let numbers = args.images.as_deref().unwrap_or_default();
+/// Stores the images a call names by their numbers in the data folder.
+pub(super) fn pictures(db: &Db, ctx: &Context, numbers: Option<&[usize]>) -> Done<Vec<Attachment>> {
+    let numbers = numbers.unwrap_or_default();
     if numbers.is_empty() {
         return Ok(Vec::new());
     }

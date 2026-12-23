@@ -12,6 +12,9 @@ pub(super) const READ_DAY_NOTE: &str = "read_day_note";
 pub(super) const ADD_TRADE: &str = "add_trade";
 pub(super) const UPDATE_TRADE: &str = "update_trade";
 pub(super) const DELETE_TRADES: &str = "delete_trades";
+pub(super) const FIND_MISSED_TRADES: &str = "find_missed_trades";
+pub(super) const ADD_MISSED_TRADE: &str = "add_missed_trade";
+pub(super) const UPDATE_MISSED_TRADE: &str = "update_missed_trade";
 pub(super) const WRITE_DAY_NOTE: &str = "write_day_note";
 
 /// A tool a model may call.
@@ -47,8 +50,9 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: LIST_OPTIONS,
-            description: "The accounts, setups, tags, mistakes, emotions, exit reasons, grades and market states \
-                          the trader has, by name. Call it before writing a tag, mistake, emotion or setup.",
+            description: "The accounts, setups, tags, mistakes, emotions, exit reasons, grades, market states \
+                          and reasons for missing a trade the trader has, by name. Call it before writing a tag, \
+                          mistake, emotion, setup or reason.",
             parameters: object(Vec::new(), &[]),
         },
         Tool {
@@ -57,9 +61,18 @@ pub fn tools() -> Vec<Tool> {
             parameters: object(vec![("day", text("YYYY-MM-DD"))], &["day"]),
         },
         Tool {
+            name: FIND_MISSED_TRADES,
+            description: "Finds missed trades: setups the trader saw and did not take, kept on a page of their own, \
+                          apart from the trades. Newest first, by any of the filters, with their count, the R they \
+                          would have made and the reasons for all that match. Gives each one's id for the other \
+                          tools.",
+            parameters: object(find_missed_fields(), &[]),
+        },
+        Tool {
             name: ADD_TRADE,
-            description: "Adds one trade to the journal, open or closed. It is a line in a journal: no order is \
-                          sent to a broker. Several images of the same trade are one call with all of them.",
+            description: "Adds one trade the trader took to the journal, open or closed; one they did not take is \
+                          for add_missed_trade. It is a line in a journal: no order is sent to a broker. Several \
+                          images of the same trade are one call with all of them.",
             parameters: object(trade_fields(Writing::New), &["symbol", "side", "status", "opened"]),
         },
         Tool {
@@ -71,10 +84,28 @@ pub fn tools() -> Vec<Tool> {
             parameters: object(trade_fields(Writing::Edit), &["id"]),
         },
         Tool {
+            name: ADD_MISSED_TRADE,
+            description: "Writes down a missed trade: a setup the trader saw and did not take. With from_trade it \
+                          moves one that was stored among the trades: its prices, setup, note and images come along; \
+                          then ask to delete that trade with delete_trades.",
+            parameters: object(missed_fields(Writing::New), &[]),
+        },
+        Tool {
+            name: UPDATE_MISSED_TRADE,
+            description: "Changes a missed trade: only what is given changes.",
+            parameters: object(missed_fields(Writing::Edit), &["id"]),
+        },
+        Tool {
             name: DELETE_TRADES,
-            description: "Asks to delete trades with their journals and images. The app shows the trader a button \
-                          to confirm; nothing is deleted before that.",
-            parameters: object(vec![("ids", list(&json!({ "type": "string" }), "The ids of the trades"))], &["ids"]),
+            description: "Asks to delete trades with their journals and images, and missed trades. The app shows the \
+                          trader a button to confirm; nothing is deleted before that.",
+            parameters: object(
+                vec![(
+                    "ids",
+                    list(&json!({ "type": "string" }), "The ids from find_trades and find_missed_trades, both kinds"),
+                )],
+                &["ids"],
+            ),
         },
         Tool {
             name: WRITE_DAY_NOTE,
@@ -111,6 +142,19 @@ fn find_fields() -> Fields {
     ]
 }
 
+fn find_missed_fields() -> Fields {
+    vec![
+        ("account_id", whole("Only this account; otherwise the accounts in view")),
+        ("symbol", text("The instrument, or how its name starts")),
+        ("side", choice(&["buy", "sell"], "")),
+        ("from", text("First day it was seen, YYYY-MM-DD")),
+        ("to", text("Last day it was seen, YYYY-MM-DD, included")),
+        ("setup", text("The name of a setup")),
+        ("reason", text("A reason of list_options, under missed_reasons")),
+        ("limit", whole("How many to give at most: 20 unless said, 50 at the most")),
+    ]
+}
+
 fn statistics_fields() -> Fields {
     let groups = ["symbol", "setup", "side", "tag", "mistake", "account", "weekday", "hour", "day", "month"];
     vec![
@@ -122,7 +166,7 @@ fn statistics_fields() -> Fields {
     ]
 }
 
-/// Which tool the arguments of a trade are for.
+/// Which tool the arguments of a trade or a missed trade are for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Writing {
     New,
@@ -132,7 +176,16 @@ enum Writing {
 fn trade_fields(writing: Writing) -> Fields {
     let mut fields: Fields = Vec::new();
     match writing {
-        Writing::New => fields.push(("account_id", whole("Left out: the account in view"))),
+        Writing::New => fields.extend([
+            ("account_id", whole("Left out: the account in view")),
+            (
+                "from_missed",
+                text(
+                    "The id of a missed trade that was taken after all: its prices, setup, note and images come \
+                     along. Then ask to delete it with delete_trades",
+                ),
+            ),
+        ]),
         Writing::Edit => fields.push(("id", text("The trade's id, from find_trades"))),
     }
     fields.extend([
@@ -178,7 +231,7 @@ fn trade_fields(writing: Writing) -> Fields {
             "images",
             list(&json!({ "type": "integer" }), "The numbers of the images of this conversation to keep with it"),
         ),
-        ("create_options", flag("true makes the tags, mistakes and other options that do not exist yet")),
+        ("create_options", flag("true makes the tags, mistakes and other options that do not exist yet, once list_options has none that means the same")),
     ]);
     match writing {
         Writing::New => fields.push((
@@ -207,6 +260,63 @@ fn trade_fields(writing: Writing) -> Fields {
                 "notes",
                 "images",
             ];
+            fields.push(("append_notes", text("Text to add after the note already there")));
+            fields.push(("clear", list(&json!({ "type": "string", "enum": clears }), "What to empty")));
+        }
+    }
+    fields
+}
+
+fn missed_fields(writing: Writing) -> Fields {
+    let mut fields: Fields = match writing {
+        Writing::New => vec![
+            ("from_trade", text("The id of a trade that was not taken after all; what is given here goes over it")),
+            ("account_id", whole("Left out: the account in view")),
+        ],
+        Writing::Edit => vec![("id", text("Its id, from find_missed_trades"))],
+    };
+    fields.extend([
+        ("symbol", text("The instrument as MetaTrader writes it. Needed without from_trade")),
+        ("side", choice(&["buy", "sell"], "Needed without from_trade")),
+        (
+            "seen",
+            text(
+                "When the setup was there, on the trader's own clock: YYYY-MM-DD HH:MM, or YYYY-MM-DD when the time \
+                 of day is not known. Left out: now",
+            ),
+        ),
+        ("entry", number("The price it would have been entered at")),
+        ("stop_loss", number("The stop loss price it would have had")),
+        ("take_profit", number("The take profit price it would have had")),
+        (
+            "outcome_price",
+            number(
+                "Where the price went afterwards, which says what the trade would have made: the take profit or the \
+                 stop loss, whichever was reached first, or another price the trader gives. Left out when not known",
+            ),
+        ),
+        ("setup", text("A setup of list_options")),
+        (
+            "reason",
+            text(
+                "Why it was not taken: the one of the missed_reasons of list_options that means what the trader said, \
+                 even in other words. A new name only when none does",
+            ),
+        ),
+        ("notes", text("Its note; it replaces what is written there")),
+        (
+            "images",
+            list(&json!({ "type": "integer" }), "The numbers of the images of this conversation to keep with it"),
+        ),
+        ("create_options", flag("true makes the reason, once list_options has none that means the same")),
+    ]);
+    match writing {
+        Writing::New => fields.push((
+            "allow_duplicate",
+            flag("true stores one like another already there, once the trader said it is another one"),
+        )),
+        Writing::Edit => {
+            let clears = ["entry", "stop_loss", "take_profit", "outcome_price", "setup", "reason", "notes", "images"];
             fields.push(("append_notes", text("Text to add after the note already there")));
             fields.push(("clear", list(&json!({ "type": "string", "enum": clears }), "What to empty")));
         }

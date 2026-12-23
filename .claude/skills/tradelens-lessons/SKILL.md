@@ -496,11 +496,25 @@ The user is explicit: "kiểm tra = app thật" (check on the real app). Passing
   Why: looking at another account while the AI was thinking filed the trade there; an old card, pressed after its trade was gone,
   deleted the trade typed since under the same number. Check: `a_trade_goes_to_the_account_in_view_when_it_was_asked_for`.
 
+- **Every list the trader can fill by hand has a tool, and the prompt's habits give way to what they say.** A new page that
+  records something comes with its find, add, edit and delete in `core::assistant`, and `WORK` (`prompt.rs`) says when each list
+  is meant. Why: a chart sent with "cho vào Lệnh bỏ lỡ" was still added as a trade: there was no tool for missed trades, and the
+  prompt called every chart, "with or without any text", a request to add a trade. Check:
+  `a_chart_of_a_missed_trade_goes_to_the_missed_trades`; the choice of the tool itself only shows with a real model.
+- **What is copied from one list to the other is not taken back once the original is gone:** "Hoàn tác" would delete the only copy.
+  `Before::{NoTrade, NoMissed}` remember where it came from. Check:
+  `a_trade_filed_in_the_wrong_list_is_moved_with_its_note_and_images`.
+
 - **An answer being written is shown per frame, in whole words, and only its last line changes.** `Reveal` (`assistant/reveal.rs`)
   hands out what has arrived at the pace it arrives, once per `next_frame()`; `prose_so_far` keys its lines so a finished one is never
   made again; with reduced motion the text shows at once. Why: the text was put on screen every 80 ms, in lumps of whatever had
   arrived, with every line made again, and the user saw it stutter. Check: the tests of `reveal.rs` and `prose.rs`; on the real app,
   start with `NSH_FPS=hidden RUST_LOG=nsh::fps=info`, ask for 400 words and read 60 fps with no long gaps in the log.
+- **A refusal of a tool says what to do when the trader cannot tell either.** The model follows a refusal to the letter: "ask the
+  trader" makes it ask. What can be stored unknown is stored so (a trade by its day, no lot), and a refusal for a duplicate says
+  that what the trader has just told goes on the one already there. Why: on the real model, "con vàng bỏ lỡ hôm 21 thật ra anh có
+  vô 0.1 lot, ăn tp rồi. chuyển qua lệnh giúp" first left the lot for the trader to type in, then asked when the target was hit.
+  Check: with a real model, the same sentence on a trade already in the journal stores the lot without a question.
 
 ## 9. The Stop hook checks the main checkout
 - The `Stop` hook runs `scripts/quality.sh` in `$CLAUDE_PROJECT_DIR`, the main checkout, not the worktree you work in. When another session has unfinished edits there, the hook fails on code that is not yours: check your own worktree with the same commands and leave the other session's files alone.

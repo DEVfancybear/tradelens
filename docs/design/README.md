@@ -205,8 +205,9 @@ Màn chưa có trên canvas; dựng theo mô tả này.
 - **Cuộc trò chuyện**: một cột ở giữa, rộng tối đa 760, cuộn theo tin mới nhất. Tin của người dùng là khối nền `muted` bên phải kèm
   ảnh thu nhỏ; trả lời là chữ thường trên nền trang (đoạn văn và danh sách; không bảng, không liên kết, không ảnh từ mạng). Chưa có gì thì hiện
   "Bạn muốn ghi hay hỏi gì?" và vài câu gợi ý bấm được.
-- **Thẻ thay đổi**: "Đã thêm lệnh", "Đã sửa lệnh", "Đã ghi nhật ký ngày": lệnh, trước → sau, "Mở lệnh", "Hoàn tác". Thẻ xoá:
-  "Xoá N lệnh này?" liệt kê lệnh, nút Destructive "Xoá" và "Giữ lại".
+- **Thẻ thay đổi**: "Đã thêm lệnh", "Đã sửa lệnh", "Đã ghi nhật ký ngày": lệnh, trước → sau, "Mở lệnh", "Hoàn tác". Lệnh bỏ lỡ có
+  thẻ riêng ("Đã ghi lệnh bỏ lỡ", "Đã sửa lệnh bỏ lỡ"): chip lý do, "Giá sau đó", "Nếu đã vào", nút "Mở lệnh bỏ lỡ". Thẻ xoá:
+  "Xoá N lệnh này?" liệt kê lệnh (lệnh bỏ lỡ có chip "Bỏ lỡ"), nút Destructive "Xoá" và "Giữ lại".
 - **Vạch ngăn**: khi người dùng tắt một mục chia sẻ hoặc đổi dịch vụ giữa cuộc trò chuyện, một đường kẻ và một dòng chữ mờ nói AI
   không còn thấy phần phía trên; phần đó vẫn còn trên màn. Khi có hơn một tài khoản, thẻ thay đổi và thẻ xoá ghi tên tài khoản của lệnh.
 - **Ô nhập** ở chân màn: Enter gửi, Shift+Enter xuống dòng; kéo thả, dán hoặc nút "Thêm ảnh" (tối đa 8 ảnh); nút Primary duy nhất là

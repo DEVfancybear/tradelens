@@ -49,10 +49,11 @@ tắt" hoặc "Nhận xét lệnh này":
 |---|---|
 | Tin nhắn và ảnh bạn gửi trong cuộc trò chuyện | Luôn luôn. Ảnh được gửi nguyên vẹn, kể cả tên tài khoản hiện trên ảnh. |
 | Lệnh liên quan tới câu hỏi: symbol, chiều, giá, SL/TP, thời gian, R, setup và hạng của nó, tag, lỗi, cảm xúc trước và sau, bối cảnh thị trường, lý do thoát, số sao, có theo kế hoạch hay không, có ghi chú hay không | Luôn luôn. |
+| Lệnh bỏ lỡ liên quan tới câu hỏi: symbol, chiều, giá, SL/TP, thời điểm, giá sau đó, R nếu đã vào, setup, lý do không vào, có ghi chú hay không | Luôn luôn. |
 | Thống kê theo R và phần trăm, điểm kỷ luật, số lệnh bỏ lỡ và R nếu đã vào; tên các tuỳ chọn, setup trong nhật ký | Luôn luôn. |
 | Tên server và 3 số cuối của số tài khoản, để phân biệt các tài khoản | Luôn luôn. |
 | Ảnh chart của lệnh (tối đa hai ảnh) | Khi bạn bấm "Nhận xét lệnh này". |
-| Ghi chú và luận điểm vào lệnh, nhật ký ngày, mô tả và quy tắc của setup | Chỉ khi bật "Cho AI đọc ghi chú". |
+| Ghi chú của lệnh và lệnh bỏ lỡ, luận điểm vào lệnh, nhật ký ngày, mô tả và quy tắc của setup | Chỉ khi bật "Cho AI đọc ghi chú". |
 | Số tiền lãi lỗ và khối lượng | Chỉ khi bật "Cho AI xem số tiền". |
 
 - App không gửi tên hay số tài khoản MT5 đầy đủ, mật khẩu, và token của các dịch vụ khác.
@@ -127,10 +128,11 @@ and only when you send a message or ask for a summary or a comment on a trade:
 |---|---|
 | The messages and images you send in the conversation | Always. Images are sent as they are, including any account name visible on them. |
 | The trades your question is about: symbol, side, prices, SL/TP, times, R, setup and its grade, tags, mistakes, emotions before and after, market conditions, exit reason, stars, whether the plan was followed, whether there is a note | Always. |
+| The missed trades your question is about: symbol, side, prices, SL/TP, when it was seen, the later price, the R it would have made, setup, why it was not taken, whether there is a note | Always. |
 | Statistics in R and percentages, discipline scores, how many trades were missed and the R they would have made; the names of the options and setups in your journal | Always. |
 | The server name and the last 3 digits of the login, to tell accounts apart | Always. |
 | A trade's chart images (two at most) | When you ask for a comment on that trade. |
-| Notes on trades and why they were entered, the day journal, the description and rules of setups | Only with "Let the AI read your notes" on. |
+| Notes on trades and missed trades, why trades were entered, the day journal, the description and rules of setups | Only with "Let the AI read your notes" on. |
 | Profit and loss in money, and volumes | Only with "Let the AI see money" on. |
 
 - The app does not send your MT5 account name or full login, passwords, or tokens of other services.

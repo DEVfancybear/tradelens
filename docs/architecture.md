@@ -26,7 +26,7 @@ EA và bridge HTTP của v0.1 đã bỏ.
 ## Trợ lý AI
 
 - `core::assistant`: mọi việc trợ lý làm được với nhật ký, là các công cụ có tên và tham số JSON (tìm lệnh, thống kê, thêm,
-  sửa, xoá lệnh, nhật ký ngày), lời dặn cho model, và phần dữ liệu được phép gửi (`Share`). Không biết gì về mạng.
+  sửa, xoá lệnh và lệnh bỏ lỡ, nhật ký ngày), lời dặn cho model, và phần dữ liệu được phép gửi (`Share`). Không biết gì về mạng.
 - `cloud::ai`: nói chuyện với từng dịch vụ (`openai`, `gemini`, đăng nhập `chatgpt`) sau một kiểu chung. Mức suy nghĩ
   (`Effort`) chỉ được gửi khi người dùng chọn; các mức một model nhận lấy từ danh sách model của gói ChatGPT, còn với API key thì
   từ bảng theo tên model trong `effort.rs`, vì hai API đó không liệt kê.

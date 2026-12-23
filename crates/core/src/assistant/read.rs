@@ -19,9 +19,9 @@ use crate::{
 };
 
 /// How many trades a search gives when the model does not say.
-const FOUND: usize = 20;
+pub(super) const FOUND: usize = 20;
 /// The most a search gives: more would fill the conversation, and statistics answer better.
-const FOUND_MOST: usize = 50;
+pub(super) const FOUND_MOST: usize = 50;
 /// A result smaller than this, in money or in R, is no result.
 const FLAT: f64 = 1e-6;
 
@@ -33,7 +33,7 @@ pub(super) struct Days {
 }
 
 impl Days {
-    fn parse(from: Option<&str>, to: Option<&str>) -> Done<Self> {
+    pub(super) fn parse(from: Option<&str>, to: Option<&str>) -> Done<Self> {
         let days = Self { from: from.map(args::day).transpose()?, to: to.map(args::day).transpose()? };
         match (days.from, days.to) {
             (Some(from), Some(to)) if to < from => Err(Refusal::new("`to` is before `from`")),
@@ -46,7 +46,7 @@ impl Days {
     }
 }
 
-fn same_text(a: &str, b: &str) -> bool {
+pub(super) fn same_text(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
@@ -277,6 +277,7 @@ pub(super) fn list_options(db: &Db, ctx: &Context) -> Done<Value> {
         "exit_reasons": labels(CatalogKind::ExitReason),
         "setup_grades": labels(CatalogKind::SetupGrade),
         "markets": labels(CatalogKind::MarketCondition),
+        "missed_reasons": labels(CatalogKind::MissedReason),
     }))
 }
 

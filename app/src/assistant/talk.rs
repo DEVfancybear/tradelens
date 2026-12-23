@@ -630,6 +630,9 @@ fn about(subject: &Subject) -> String {
         Subject::Added(trade) | Subject::Edited(trade) => {
             format!("the {} trade opened {}", trade.symbol, trade.opened.format("%Y-%m-%d"))
         }
+        Subject::MissedAdded(missed) | Subject::MissedEdited(missed) => {
+            format!("the missed {} trade seen {}", missed.symbol, missed.seen.format("%Y-%m-%d"))
+        }
         Subject::DayNote { day, .. } => format!("the note of {day}"),
     }
 }

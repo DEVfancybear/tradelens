@@ -67,6 +67,7 @@ pub(super) enum Clear {
 pub(super) struct TradeArgs {
     pub(super) id: Option<String>,
     pub(super) account_id: Option<i64>,
+    pub(super) from_missed: Option<String>,
     pub(super) symbol: Option<String>,
     pub(super) side: Option<SideArg>,
     pub(super) status: Option<Status>,
@@ -136,6 +137,64 @@ impl Clear {
             Self::Lot | Self::Entry | Self::Exit | Self::StopLoss | Self::TakeProfit | Self::Profit | Self::ResultR
         )
     }
+}
+
+/// What `update_missed_trade` can empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ClearMissed {
+    Entry,
+    StopLoss,
+    TakeProfit,
+    OutcomePrice,
+    Setup,
+    Reason,
+    Notes,
+    Images,
+}
+
+/// The arguments of `add_missed_trade` and `update_missed_trade`: every one may be left out; the tool
+/// says which it cannot do without.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct MissedArgs {
+    pub(super) id: Option<String>,
+    pub(super) account_id: Option<i64>,
+    pub(super) from_trade: Option<String>,
+    pub(super) symbol: Option<String>,
+    pub(super) side: Option<SideArg>,
+    pub(super) seen: Option<String>,
+    pub(super) entry: Option<f64>,
+    pub(super) stop_loss: Option<f64>,
+    pub(super) take_profit: Option<f64>,
+    pub(super) outcome_price: Option<f64>,
+    pub(super) setup: Option<String>,
+    pub(super) reason: Option<String>,
+    pub(super) notes: Option<String>,
+    pub(super) append_notes: Option<String>,
+    pub(super) images: Option<Vec<usize>>,
+    pub(super) clear: Option<Vec<ClearMissed>>,
+    pub(super) allow_duplicate: Option<bool>,
+    pub(super) create_options: Option<bool>,
+}
+
+impl MissedArgs {
+    pub(super) fn clears(&self) -> &[ClearMissed] {
+        self.clear.as_deref().unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct FindMissedArgs {
+    pub(super) account_id: Option<i64>,
+    pub(super) symbol: Option<String>,
+    pub(super) side: Option<SideArg>,
+    pub(super) from: Option<String>,
+    pub(super) to: Option<String>,
+    pub(super) setup: Option<String>,
+    pub(super) reason: Option<String>,
+    pub(super) limit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
