@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DEVfancybear/tradelens/releases/latest/download/TradeLens-setup.exe">Tải cho Windows / Download for Windows</a> ·
-  <a href="https://github.com/DEVfancybear/tradelens/releases/latest/download/TradeLens-macos.dmg">Tải cho macOS / Download for macOS</a> ·
-  <a href="https://github.com/DEVfancybear/tradelens/releases">Phiên bản / Releases</a> ·
-  <a href="https://devfancybear.github.io/tradelens/">Trang giới thiệu / Website</a>
+  <a href="https://github.com/FablePeak/tradelens/releases/latest/download/TradeLens-setup.exe">Tải cho Windows / Download for Windows</a> ·
+  <a href="https://github.com/FablePeak/tradelens/releases/latest/download/TradeLens-macos.dmg">Tải cho macOS / Download for macOS</a> ·
+  <a href="https://github.com/FablePeak/tradelens/releases">Phiên bản / Releases</a> ·
+  <a href="https://fablepeak.github.io/tradelens/">Trang giới thiệu / Website</a>
 </p>
 
 <p align="center">
